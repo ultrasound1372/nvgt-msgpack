@@ -2811,6 +2811,14 @@ class mp_encoder {
 		this.write_value(@mp_value(v));
 	}
 
+	void write_vector(const vector &in v) {
+		this.write_value(@mp_value(v));
+	}
+
+	void write_timestamp(const timestamp &in v) {
+		this.write_value(@mp_value(v));
+	}
+
 	// and automatic type-choosing methods
 	void write(bool v) {
 		this.write_value(@mp_value(v));
@@ -2869,6 +2877,15 @@ class mp_encoder {
 	}
 
 	void write(int64 v) {
+		this.write_value(@mp_value(v));
+	}
+
+	// as for map, we must define these here or else implicit conversion will turn these two into string and int64.
+	void write(const vector &in v) {
+		this.write_value(@mp_value(v));
+	}
+
+	void write(const timestamp &in v) {
 		this.write_value(@mp_value(v));
 	}
 }
