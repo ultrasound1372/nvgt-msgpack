@@ -503,7 +503,7 @@ class mp_value {
 		return this.get_bool();
 	}
 
-	const bool opConv() {
+	const bool opConv() const {
 		return this.get_bool();
 	}
 
@@ -512,7 +512,7 @@ class mp_value {
 		return this.get_float(true);
 	}
 
-	const float opConv() {
+	const float opConv() const {
 		return this.get_float(true);
 	}
 
@@ -520,7 +520,7 @@ class mp_value {
 		return this.get_double(true);
 	}
 
-	const double opConv() {
+	const double opConv() const {
 		return this.get_double(true);
 	}
 
@@ -528,7 +528,7 @@ class mp_value {
 		return this.get_uint64();
 	}
 
-	const uint64 opConv() {
+	const uint64 opConv() const {
 		return this.get_uint64();
 	}
 
@@ -536,7 +536,7 @@ class mp_value {
 		return this.get_int64();
 	}
 
-	const int64 opConv() {
+	const int64 opConv() const {
 		return this.get_int64();
 	}
 
@@ -544,7 +544,7 @@ class mp_value {
 		return this.get_uint32();
 	}
 
-	const uint32 opConv() {
+	const uint32 opConv() const {
 		return this.get_uint32();
 	}
 
@@ -552,7 +552,7 @@ class mp_value {
 		return this.get_int32();
 	}
 
-	const int32 opConv() {
+	const int32 opConv() const {
 		return this.get_int32();
 	}
 
@@ -560,7 +560,7 @@ class mp_value {
 		return this.get_uint16();
 	}
 
-	const uint16 opConv() {
+	const uint16 opConv() const {
 		return this.get_uint16();
 	}
 
@@ -568,7 +568,7 @@ class mp_value {
 		return this.get_int16();
 	}
 
-	const int16 opConv() {
+	const int16 opConv() const {
 		return this.get_int16();
 	}
 
@@ -576,7 +576,7 @@ class mp_value {
 		return this.get_uint8();
 	}
 
-	const uint8 opConv() {
+	const uint8 opConv() const {
 		return this.get_uint8();
 	}
 
@@ -584,7 +584,7 @@ class mp_value {
 		return this.get_int8();
 	}
 
-	const int8 opConv() {
+	const int8 opConv() const {
 		return this.get_int8();
 	}
 
@@ -596,11 +596,19 @@ class mp_value {
 		return this.get_array(true);
 	}
 
-	mp_value@[] opImplConv() {
+	const mp_value@[]@ opImplCast() const {
+		return this.get_array(true);
+	}
+
+	const mp_value@[]@ opCast() const {
+		return this.get_array(true);
+	}
+
+	mp_value@[] opImplConv() const {
 		return this.get_array();
 	}
 
-	mp_value@[] opConv() {
+	mp_value@[] opConv() const {
 		return this.get_array();
 	}
 
@@ -612,27 +620,35 @@ class mp_value {
 		return this.get_map(true);
 	}
 
-	mp_map opImplConv() {
+	const mp_map@ opImplCast() const {
+		return this.get_map(true);
+	}
+
+	const mp_map@ opCast() const {
+		return this.get_map(true);
+	}
+
+	mp_map opImplConv() const {
 		return this.get_map();
 	}
 
-	mp_map opConv() {
+	mp_map opConv() const {
 		return this.get_map();
 	}
 
-	mp_ext@ opImplCast() {
+	mp_ext@ opImplCast() const {
 		return this.get_ext(true);
 	}
 
-	mp_ext@ opCast() {
+	mp_ext@ opCast() const {
 		return this.get_ext(true);
 	}
 
-	mp_ext opImplConv() {
+	mp_ext opImplConv() const {
 		return this.get_ext();
 	}
 
-	mp_ext opConv() {
+	mp_ext opConv() const {
 		return this.get_ext();
 	}
 
@@ -778,7 +794,7 @@ class mp_value {
 		this.init((is_bin ? MPT_BIN : MPT_STRING), format, any(v));
 	}
 
-	mp_value(mp_value@[] & v) {
+	mp_value(const mp_value@[] &in v) {
 		// ref not handle so can't be null
 		if (v.length() > 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
 		mp_format format = MPF_UNDETERMINED;
@@ -789,7 +805,7 @@ class mp_value {
 		this.init(MPT_ARRAY, format, any(v));
 	}
 
-	mp_value(mp_map& v) {
+	mp_value(const mp_map &in v) {
 		// ditto with ref
 		// don't have to check size because map return type is uint, so even if it were too big it can't tell us
 		mp_format format = MPF_UNDETERMINED;
@@ -800,7 +816,7 @@ class mp_value {
 		this.init(MPT_MAP, format, any(v));
 	}
 
-	mp_value(mp_ext& v) {
+	mp_value(const mp_ext &in v) {
 		if (v.data.length() >= 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
 		mp_format format = MPF_UNDETERMINED;
 		uint len = v.data.length();
@@ -940,19 +956,19 @@ class mp_ext {
 		this.idata = data;
 	}
 
-	mp_ext(mp_ext& other) {
+	mp_ext(const mp_ext &in other) {
 		this.itype = other.type;
 		this.idata = other.data;
 	}
 
-	mp_timestamp@ opCast() {
+	mp_timestamp@ opCast() const {
 		if (this.itype == MP_EXT_TIMESTAMP) return mp_timestamp(this);
 		else return null;
 	}
 
 	// no implicit casts in this direction
 
-	bool opEquals(mp_ext@ other) const {
+	bool opEquals(const mp_ext@ other) const {
 		return (this is other) || (other !is null && this.itype == other.type && this.idata == other.data);
 	}
 
@@ -973,7 +989,7 @@ class mp_ext {
 		}
 	}
 
-	mp_ext(vector& v) {
+	mp_ext(const vector &in v) {
 		datastream ds("", "", STREAM_BYTE_ORDER_NETWORK);
 		ds.write_float(v.x);
 		ds.write_float(v.y);
@@ -1021,7 +1037,7 @@ class mp_timestamp {
 
 	// constructors
 	// from an ext instance, parses the three msgpack timestamp formats
-	mp_timestamp(mp_ext &in v) {
+	mp_timestamp(const mp_ext &in v) {
 		if (v.type != MP_EXT_TIMESTAMP)
 			throw(MP_TYPE_MISMATCH_EXCEPTION);
 		string data = v.data;
@@ -1063,7 +1079,7 @@ class mp_timestamp {
 		this.from_microseconds(microseconds);
 	}
 
-	mp_timestamp(timestamp& ts) {
+	mp_timestamp(const timestamp &in ts) {
 		this.from_microseconds(int64(ts));
 	}
 
@@ -1405,15 +1421,15 @@ class mp_map {
 		this.set(key, null);
 	}
 
-	void set_array(const string &in key, mp_value@[] & v) {
+	void set_array(const string &in key, const mp_value@[] &in v) {
 		this.set(key, @mp_value(v));
 	}
 
-	void set_map(const string &in key, mp_map& v) {
+	void set_map(const string &in key, const mp_map &in v) {
 		this.set(key, @mp_value(v));
 	}
 
-	void set_ext(const string &in key, mp_ext& v) {
+	void set_ext(const string &in key, const mp_ext &in v) {
 		this.set(key, @mp_value(v));
 	}
 
@@ -1480,15 +1496,15 @@ class mp_map {
 	}
 
 	// and now, type choosing functions, which just call the corresponding specific one
-	void set(const string &in key, mp_value@[] & v) {
+	void set(const string &in key, const mp_value@[] &in v) {
 		this.set_array(key, v);
 	}
 
-	void set(const string &in key, mp_map& v) {
+	void set(const string &in key, const mp_map &in v) {
 		this.set_map(key, v);
 	}
 
-	void set(const string &in key, mp_ext& v) {
+	void set(const string &in key, const mp_ext &in v) {
 		this.set_ext(key, v);
 	}
 
