@@ -56,7 +56,7 @@ const string MP_LARGE_BUFFER_EXCEPTION = "msgpack buffer too large to represent 
  * setting to 0 or a small value causes the buffer to be reinitialized constantly, which can hurt churn performance
  * setting to a huge value causes the maximal capacity of the buffer to grow with the largest slice of data it ever contained
 */
-uint64 mp_buffer_release_threshold = 16 * (2 ** 20); // 16 MiB
+uint64 mp_buffer_release_threshold = 16 * (1 << 20); // 16 MiB
 
 /* detailed format enumeration
  * values in this enum are taken from the starting byte of each format, or the lowest such if a range is possible due to bitfields
@@ -505,7 +505,7 @@ class mp_value {
 		return this.get_bool();
 	}
 
-	const bool opConv() {
+	const bool opConv() const {
 		return this.get_bool();
 	}
 
@@ -514,7 +514,7 @@ class mp_value {
 		return this.get_float(true);
 	}
 
-	const float opConv() {
+	const float opConv() const {
 		return this.get_float(true);
 	}
 
@@ -522,7 +522,7 @@ class mp_value {
 		return this.get_double(true);
 	}
 
-	const double opConv() {
+	const double opConv() const {
 		return this.get_double(true);
 	}
 
@@ -530,7 +530,7 @@ class mp_value {
 		return this.get_uint64();
 	}
 
-	const uint64 opConv() {
+	const uint64 opConv() const {
 		return this.get_uint64();
 	}
 
@@ -538,7 +538,7 @@ class mp_value {
 		return this.get_int64();
 	}
 
-	const int64 opConv() {
+	const int64 opConv() const {
 		return this.get_int64();
 	}
 
@@ -546,7 +546,7 @@ class mp_value {
 		return this.get_uint32();
 	}
 
-	const uint32 opConv() {
+	const uint32 opConv() const {
 		return this.get_uint32();
 	}
 
@@ -554,7 +554,7 @@ class mp_value {
 		return this.get_int32();
 	}
 
-	const int32 opConv() {
+	const int32 opConv() const {
 		return this.get_int32();
 	}
 
@@ -562,7 +562,7 @@ class mp_value {
 		return this.get_uint16();
 	}
 
-	const uint16 opConv() {
+	const uint16 opConv() const {
 		return this.get_uint16();
 	}
 
@@ -570,7 +570,7 @@ class mp_value {
 		return this.get_int16();
 	}
 
-	const int16 opConv() {
+	const int16 opConv() const {
 		return this.get_int16();
 	}
 
@@ -578,7 +578,7 @@ class mp_value {
 		return this.get_uint8();
 	}
 
-	const uint8 opConv() {
+	const uint8 opConv() const {
 		return this.get_uint8();
 	}
 
@@ -586,7 +586,7 @@ class mp_value {
 		return this.get_int8();
 	}
 
-	const int8 opConv() {
+	const int8 opConv() const {
 		return this.get_int8();
 	}
 
@@ -598,11 +598,19 @@ class mp_value {
 		return this.get_array(true);
 	}
 
-	mp_value@[] opImplConv() {
+	const mp_value@[]@ opImplCast() const {
+		return this.get_array(true);
+	}
+
+	const mp_value@[]@ opCast() const {
+		return this.get_array(true);
+	}
+
+	mp_value@[] opImplConv() const {
 		return this.get_array();
 	}
 
-	mp_value@[] opConv() {
+	mp_value@[] opConv() const {
 		return this.get_array();
 	}
 
@@ -614,27 +622,35 @@ class mp_value {
 		return this.get_map(true);
 	}
 
-	mp_map opImplConv() {
+	const mp_map@ opImplCast() const {
+		return this.get_map(true);
+	}
+
+	const mp_map@ opCast() const {
+		return this.get_map(true);
+	}
+
+	mp_map opImplConv() const {
 		return this.get_map();
 	}
 
-	mp_map opConv() {
+	mp_map opConv() const {
 		return this.get_map();
 	}
 
-	mp_ext@ opImplCast() {
+	mp_ext@ opImplCast() const {
 		return this.get_ext(true);
 	}
 
-	mp_ext@ opCast() {
+	mp_ext@ opCast() const {
 		return this.get_ext(true);
 	}
 
-	mp_ext opImplConv() {
+	mp_ext opImplConv() const {
 		return this.get_ext();
 	}
 
-	mp_ext opConv() {
+	mp_ext opConv() const {
 		return this.get_ext();
 	}
 
@@ -738,6 +754,22 @@ class mp_value {
 		this.init(MPT_INT, format, a);
 	}
 
+	// aside from the direct route, two specifically defined constructors (vector and timestamp) below must store ext types
+	private void store_ext(const mp_ext &in v) {
+		if (v.data.length() >= 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
+		mp_format format = MPF_UNDETERMINED;
+		uint len = v.data.length();
+		if (len == 1) format = MPF_FIXEXT1;
+		else if (len == 2) format = MPF_FIXEXT2;
+		else if (len == 4) format = MPF_FIXEXT4;
+		else if (len == 8) format = MPF_FIXEXT8;
+		else if (len == 16) format = MPF_FIXEXT16;
+		else if (len <= 0xFF) format = MPF_EXT8;
+		else if (len <= 0xFFFF) format = MPF_EXT16;
+		else format = MPF_EXT32;
+		this.init(MPT_EXT, format, any(v));
+	}
+
 	// the rest of the logic can take place in constructors, as it wouldn't otherwise be duplicated
 	mp_value() {
 		// empty constructor, perhaps useful way to store nil?
@@ -789,7 +821,7 @@ class mp_value {
 		this.init((is_bin ? MPT_BIN : MPT_STRING), format, any(v));
 	}
 
-	mp_value(mp_value@[] & v) {
+	mp_value(const mp_value@[] &in v) {
 		// ref not handle so can't be null
 		dbgout("array value constructor, size " + v.length());
 		if (v.length() > 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
@@ -801,7 +833,7 @@ class mp_value {
 		this.init(MPT_ARRAY, format, any(v));
 	}
 
-	mp_value(mp_map& v) {
+	mp_value(const mp_map &in v) {
 		// ditto with ref
 		// don't have to check size because map return type is uint, so even if it were too big it can't tell us
 		dbgout("map value constructor, size " + v.get_size());
@@ -813,20 +845,20 @@ class mp_value {
 		this.init(MPT_MAP, format, any(v));
 	}
 
-	mp_value(mp_ext& v) {
+	mp_value(const mp_ext &in v) {
 		dbgout("ext value constructor with ext type " + v.type + " and length " + v.data.length());
-		if (v.data.length() >= 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
-		mp_format format = MPF_UNDETERMINED;
-		uint len = v.data.length();
-		if (len == 1) format = MPF_FIXEXT1;
-		else if (len == 2) format = MPF_FIXEXT2;
-		else if (len == 4) format = MPF_FIXEXT4;
-		else if (len == 8) format = MPF_FIXEXT8;
-		else if (len == 16) format = MPF_FIXEXT16;
-		else if (len <= 0xFF) format = MPF_EXT8;
-		else if (len <= 0xFFFF) format = MPF_EXT16;
-		else format = MPF_EXT32;
-		this.init(MPT_EXT, format, any(v));
+		store_ext(v);
+	}
+
+	// we must define constructors for vector and NVGT timestamp
+	// not doing so leads to implicit conversions storing them as a string and an int64, respectively, which is against the decided wire format
+	// ideally you would wrap them in an explicit mp_ext first, but their defined implicit conversions would otherwise compile and give silently wrong data
+	mp_value(const vector &in v) {
+		store_ext(v); // mp_ext has a vector conversion constructor
+	}
+
+	mp_value(const timestamp &in v) {
+		store_ext(mp_timestamp(v)); // mp_timestamp implicitly converts to mp_ext
 	}
 
 	// now for the constructors for all the integer types that pass off to the ranging functions
@@ -962,19 +994,19 @@ class mp_ext {
 		this.idata = data;
 	}
 
-	mp_ext(mp_ext& other) {
+	mp_ext(const mp_ext &in other) {
 		this.itype = other.type;
 		this.idata = other.data;
 	}
 
-	mp_timestamp@ opCast() {
+	mp_timestamp@ opCast() const {
 		if (this.itype == MP_EXT_TIMESTAMP) return mp_timestamp(this);
 		else return null;
 	}
 
 	// no implicit casts in this direction
 
-	bool opEquals(mp_ext@ other) const {
+	bool opEquals(const mp_ext@ other) const {
 		return (this is other) || (other !is null && this.itype == other.type && this.idata == other.data);
 	}
 
@@ -995,13 +1027,12 @@ class mp_ext {
 		}
 	}
 
-	mp_ext(vector& v) {
+	mp_ext(const vector &in v) {
 		datastream ds("", "", STREAM_BYTE_ORDER_NETWORK);
 		ds.write_float(v.x);
 		ds.write_float(v.y);
 		ds.write_float(v.z);
-		ds.seek(0);
-		this.idata = ds.read();
+		this.idata = ds.str();
 		ds.close();
 		this.itype = MP_EXT_VECTOR;
 	}
@@ -1044,7 +1075,7 @@ class mp_timestamp {
 
 	// constructors
 	// from an ext instance, parses the three msgpack timestamp formats
-	mp_timestamp(mp_ext &in v) {
+	mp_timestamp(const mp_ext &in v) {
 		if (v.type != MP_EXT_TIMESTAMP)
 			throw(MP_TYPE_MISMATCH_EXCEPTION);
 		string data = v.data;
@@ -1090,7 +1121,7 @@ class mp_timestamp {
 		this.from_microseconds(microseconds);
 	}
 
-	mp_timestamp(timestamp& ts) {
+	mp_timestamp(const timestamp &in ts) {
 		this.from_microseconds(int64(ts));
 	}
 
@@ -1115,8 +1146,7 @@ class mp_timestamp {
 			ds.write_uint(this.nsecs);
 			ds.write_int64(this.secs);
 		}
-		ds.seek(0);
-		const string ret = ds.read();
+		const string ret = ds.str();
 		ds.close();
 		return ret;
 	}
@@ -1436,15 +1466,15 @@ class mp_map {
 		this.set(key, null);
 	}
 
-	void set_array(const string &in key, mp_value@[] & v) {
+	void set_array(const string &in key, const mp_value@[] &in v) {
 		this.set(key, @mp_value(v));
 	}
 
-	void set_map(const string &in key, mp_map& v) {
+	void set_map(const string &in key, const mp_map &in v) {
 		this.set(key, @mp_value(v));
 	}
 
-	void set_ext(const string &in key, mp_ext& v) {
+	void set_ext(const string &in key, const mp_ext &in v) {
 		this.set(key, @mp_value(v));
 	}
 
@@ -1510,16 +1540,25 @@ class mp_map {
 		this.set(key, @mp_value(v));
 	}
 
+	// since mp_value explicitly takes these as input, and due to the below overloads, so do we
+	void set_vector(const string &in key, const vector &in v) {
+		this.set(key, @mp_value(v));
+	}
+
+	void set_timestamp(const string &in key, const timestamp &in v) {
+		this.set(key, @mp_value(v));
+	}
+
 	// and now, type choosing functions, which just call the corresponding specific one
-	void set(const string &in key, mp_value@[] & v) {
+	void set(const string &in key, const mp_value@[] &in v) {
 		this.set_array(key, v);
 	}
 
-	void set(const string &in key, mp_map& v) {
+	void set(const string &in key, const mp_map &in v) {
 		this.set_map(key, v);
 	}
 
-	void set(const string &in key, mp_ext& v) {
+	void set(const string &in key, const mp_ext &in v) {
 		this.set_ext(key, v);
 	}
 
@@ -1569,6 +1608,15 @@ class mp_map {
 
 	void set(const string &in key, int64 v) {
 		this.set_int64(key, v);
+	}
+
+	// these must be defined to avoid the wrong encoding path should someone pass one of these, see mp_value constructors
+	void set(const string &in key, const vector &in v) {
+		this.set_vector(key, v);
+	}
+
+	void set(const string &in key, const timestamp &in v) {
+		this.set_timestamp(key, v);
 	}
 
 	// as maps can be stored inside values, we need equality testing here
