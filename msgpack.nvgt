@@ -56,7 +56,7 @@ const string MP_LARGE_BUFFER_EXCEPTION = "msgpack buffer too large to represent 
  * setting to 0 or a small value causes the buffer to be reinitialized constantly, which can hurt churn performance
  * setting to a huge value causes the maximal capacity of the buffer to grow with the largest slice of data it ever contained
 */
-uint64 mp_buffer_release_threshold = 16 * (2 ** 20); // 16 MiB
+uint64 mp_buffer_release_threshold = 16 * (1 << 20); // 16 MiB
 
 /* detailed format enumeration
  * values in this enum are taken from the starting byte of each format, or the lowest such if a range is possible due to bitfields
@@ -978,8 +978,7 @@ class mp_ext {
 		ds.write_float(v.x);
 		ds.write_float(v.y);
 		ds.write_float(v.z);
-		ds.seek(0);
-		this.idata = ds.read();
+		this.idata = ds.str();
 		ds.close();
 		this.itype = MP_EXT_VECTOR;
 	}
@@ -1086,8 +1085,7 @@ class mp_timestamp {
 			ds.write_uint(this.nsecs);
 			ds.write_int64(this.secs);
 		}
-		ds.seek(0);
-		const string ret = ds.read();
+		const string ret = ds.str();
 		ds.close();
 		return ret;
 	}
