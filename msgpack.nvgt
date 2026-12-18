@@ -18,7 +18,7 @@
  *  3. This notice may not be removed or altered from any source distribution.
 */
 
-const string MP_VERSION = "1.0.0";
+const string MP_VERSION = "1.1.0";
 
 /* type enumeration
  * the generic type of each value, also called a format family
@@ -885,7 +885,7 @@ class mp_value {
 	}
 
 	// let's allow equality comparison of two values
-	bool opEquals(mp_value@ other) const {
+	bool opEquals(const mp_value@ other) const {
 		if (other is null) return false; // no populated value can be equal to the null handle
 		if (this is other) return true; // trivial
 		if (this.itype == other.type) {
@@ -1142,7 +1142,7 @@ class mp_timestamp {
 		return timestamp(this.as_microseconds());
 	}
 
-	bool opEquals(mp_ext@ other) const {
+	bool opEquals(const mp_ext@ other) const {
 		if (other is null) return false; // same as mp_value
 		else if (other.type == MP_EXT_TIMESTAMP) {
 			try {
@@ -1154,13 +1154,13 @@ class mp_timestamp {
 		} else return false;
 	}
 
-	int opCmp(mp_timestamp& other) const {
+	int opCmp(const mp_timestamp &in other) const {
 		if (other.seconds == this.secs)
 			return (other.nanoseconds == this.nsecs ? 0 : this.nsecs < other.nanoseconds ? -1 : 1);
 		else return (this.secs < other.seconds ? -1 : 1);
 	}
 
-	int opCmp(timestamp& other) const {
+	int opCmp(const timestamp &in other) const {
 		return this.opCmp(mp_timestamp(other));
 	}
 }
@@ -1176,7 +1176,7 @@ class mp_map {
 	// most important for string/bin, but equally important for non-string key types that might come in
 	mp_map() {} // empty constructor does nothing
 
-	mp_map(mp_map &in other) {
+	mp_map(const mp_map &in other) {
 		this = other; // we don't override opAssign, so member copy will be done
 		// have to do it this way because dictionary is not exposed to the outside
 	}
@@ -1252,7 +1252,7 @@ class mp_map {
 
 	// check for exact key match, not merely string coersion match
 	// if this returns true, then get(string(key)) should return the value you expect
-	bool has_key(mp_value@ key) const {
+	bool has_key(const mp_value@ key) const {
 		if (key is null) @key = mp_value();
 		const string keystring = string(key);
 		mp_value@ stored;
@@ -1591,7 +1591,7 @@ class mp_map {
 	}
 
 	// as maps can be stored inside values, we need equality testing here
-	bool opEquals(mp_map@ other) const {
+	bool opEquals(const mp_map@ other) const {
 		if (other is null) return false; // same as value
 		if (this is other) return true; // trivial
 		// try a few shortcuts to bale out early before having to do full, deep comparison
