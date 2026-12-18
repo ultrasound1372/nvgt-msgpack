@@ -1269,7 +1269,7 @@ class mp_map {
 	}
 
 	// compatible with existing get convention
-	bool get(const string &in key, mp_value@ &out outval) {
+	bool get(const string &in key, mp_value@ &out outval) const {
 		return idict.get(key, @outval);
 	}
 
