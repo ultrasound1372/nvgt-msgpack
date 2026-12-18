@@ -750,6 +750,22 @@ class mp_value {
 		this.init(MPT_INT, format, a);
 	}
 
+	// aside from the direct route, two specifically defined constructors (vector and timestamp) below must store ext types
+	private void store_ext(const mp_ext &in v) {
+		if (v.data.length() >= 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
+		mp_format format = MPF_UNDETERMINED;
+		uint len = v.data.length();
+		if (len == 1) format = MPF_FIXEXT1;
+		else if (len == 2) format = MPF_FIXEXT2;
+		else if (len == 4) format = MPF_FIXEXT4;
+		else if (len == 8) format = MPF_FIXEXT8;
+		else if (len == 16) format = MPF_FIXEXT16;
+		else if (len <= 0xFF) format = MPF_EXT8;
+		else if (len <= 0xFFFF) format = MPF_EXT16;
+		else format = MPF_EXT32;
+		this.init(MPT_EXT, format, any(v));
+	}
+
 	// the rest of the logic can take place in constructors, as it wouldn't otherwise be duplicated
 	mp_value() {
 		// empty constructor, perhaps useful way to store nil?
@@ -817,18 +833,18 @@ class mp_value {
 	}
 
 	mp_value(const mp_ext &in v) {
-		if (v.data.length() >= 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
-		mp_format format = MPF_UNDETERMINED;
-		uint len = v.data.length();
-		if (len == 1) format = MPF_FIXEXT1;
-		else if (len == 2) format = MPF_FIXEXT2;
-		else if (len == 4) format = MPF_FIXEXT4;
-		else if (len == 8) format = MPF_FIXEXT8;
-		else if (len == 16) format = MPF_FIXEXT16;
-		else if (len <= 0xFF) format = MPF_EXT8;
-		else if (len <= 0xFFFF) format = MPF_EXT16;
-		else format = MPF_EXT32;
-		this.init(MPT_EXT, format, any(v));
+		store_ext(v);
+	}
+
+	// we must define constructors for vector and NVGT timestamp
+	// not doing so leads to implicit conversions storing them as a string and an int64, respectively, which is against the decided wire format
+	// ideally you would wrap them in an explicit mp_ext first, but their defined implicit conversions would otherwise compile and give silently wrong data
+	mp_value(const vector &in v) {
+		store_ext(v); // mp_ext has a vector conversion constructor
+	}
+
+	mp_value(const timestamp &in v) {
+		store_ext(mp_timestamp(v)); // mp_timestamp implicitly converts to mp_ext
 	}
 
 	// now for the constructors for all the integer types that pass off to the ranging functions
@@ -1495,6 +1511,15 @@ class mp_map {
 		this.set(key, @mp_value(v));
 	}
 
+	// since mp_value explicitly takes these as input, and due to the below overloads, so do we
+	void set_vector(const string &in key, const vector &in v) {
+		this.set(key, @mp_value(v));
+	}
+
+	void set_timestamp(const string &in key, const timestamp &in v) {
+		this.set(key, @mp_value(v));
+	}
+
 	// and now, type choosing functions, which just call the corresponding specific one
 	void set(const string &in key, const mp_value@[] &in v) {
 		this.set_array(key, v);
@@ -1554,6 +1579,15 @@ class mp_map {
 
 	void set(const string &in key, int64 v) {
 		this.set_int64(key, v);
+	}
+
+	// these must be defined to avoid the wrong encoding path should someone pass one of these, see mp_value constructors
+	void set(const string &in key, const vector &in v) {
+		this.set_vector(key, v);
+	}
+
+	void set(const string &in key, const timestamp &in v) {
+		this.set_timestamp(key, v);
 	}
 
 	// as maps can be stored inside values, we need equality testing here
