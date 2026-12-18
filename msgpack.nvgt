@@ -756,6 +756,7 @@ class mp_value {
 
 	// aside from the direct route, two specifically defined constructors (vector and timestamp) below must store ext types
 	private void store_ext(const mp_ext &in v) {
+		dbgout("value: storing ext with type " + v.type + " and length " + v.data.length());
 		if (v.data.length() >= 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
 		mp_format format = MPF_UNDETERMINED;
 		uint len = v.data.length();
@@ -846,7 +847,7 @@ class mp_value {
 	}
 
 	mp_value(const mp_ext &in v) {
-		dbgout("ext value constructor with ext type " + v.type + " and length " + v.data.length());
+		dbgout("ext value constructor");
 		store_ext(v);
 	}
 
@@ -854,10 +855,12 @@ class mp_value {
 	// not doing so leads to implicit conversions storing them as a string and an int64, respectively, which is against the decided wire format
 	// ideally you would wrap them in an explicit mp_ext first, but their defined implicit conversions would otherwise compile and give silently wrong data
 	mp_value(const vector &in v) {
+		dbgout("vector value constructor");
 		store_ext(v); // mp_ext has a vector conversion constructor
 	}
 
 	mp_value(const timestamp &in v) {
+		dbgout("NVGT timestamp value constructor");
 		store_ext(mp_timestamp(v)); // mp_timestamp implicitly converts to mp_ext
 	}
 
