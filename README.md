@@ -978,9 +978,9 @@ Two properties exist to monitor the state of the buffer, useful for compaction.
 - `const uint64 bytes_buffered`: The total number of bytes in the encoder's buffer. This is equivalent to `bytes_consumed + available`.
 
 # Debug Mode
-The debug branch provides a debug copy of the library, which includes many internal traces writing to a file called "msgpack.log". This debug mode is designed for testing and development of the msgpack library itself, in order to test correctness, and should not be used for production code. It should not even be used while testing your own code which makes use of the msgpack library, unless you believe you've found a bug in the library's behavior.
+The debug branch provides a debug copy of the library, which includes many internal traces writing to a file named by the global `MP_DEBUG_FILE`, (default "msgpack.log"). This debug mode is designed for testing and development of the msgpack library itself, in order to test correctness, and should not be used for production code. It should not even be used while testing your own code which makes use of the msgpack library, unless you believe you've found a bug in the library's behavior.
 
-All debug writes can be disabled by setting the global constant `bool DEBUG` to false, but this simply makes the debug version of the library a bloated version of the non-debug library. This is best used when performing regression testing while resolving new merges from main.
+All debug writes can be disabled by setting the global variable `bool MP_DEBUG` to false, but this simply makes the debug version of the library a bloated version of the non-debug library. This is best used when performing regression testing while resolving new merges from main.
 
 # Contributing
 If you spot any bugs in the library and/or documentation, or places where things could be improved, issues and pull requests are welcome.
