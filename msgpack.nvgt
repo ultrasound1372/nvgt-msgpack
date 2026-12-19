@@ -18,7 +18,7 @@
  *  3. This notice may not be removed or altered from any source distribution.
 */
 
-const string MP_VERSION = "1.0.0";
+const string MP_VERSION = "1.1.0-alpha.1";
 
 /* type enumeration
  * the generic type of each value, also called a format family
@@ -910,7 +910,7 @@ class mp_value {
 	}
 
 	// let's allow equality comparison of two values
-	bool opEquals(mp_value@ other) const {
+	bool opEquals(const mp_value@ other) const {
 		if (other is null) return false; // no populated value can be equal to the null handle
 		if (this is other) return true; // trivial
 		if (this.itype == other.type) {
@@ -1174,7 +1174,7 @@ class mp_timestamp {
 		return timestamp(this.as_microseconds());
 	}
 
-	bool opEquals(mp_ext@ other) const {
+	bool opEquals(const mp_ext@ other) const {
 		if (other is null) return false; // same as mp_value
 		else if (other.type == MP_EXT_TIMESTAMP) {
 			try {
@@ -1186,13 +1186,13 @@ class mp_timestamp {
 		} else return false;
 	}
 
-	int opCmp(mp_timestamp& other) const {
+	int opCmp(const mp_timestamp &in other) const {
 		if (other.seconds == this.secs)
 			return (other.nanoseconds == this.nsecs ? 0 : this.nsecs < other.nanoseconds ? -1 : 1);
 		else return (this.secs < other.seconds ? -1 : 1);
 	}
 
-	int opCmp(timestamp& other) const {
+	int opCmp(const timestamp &in other) const {
 		return this.opCmp(mp_timestamp(other));
 	}
 }
@@ -1208,7 +1208,7 @@ class mp_map {
 	// most important for string/bin, but equally important for non-string key types that might come in
 	mp_map() {} // empty constructor does nothing
 
-	mp_map(mp_map &in other) {
+	mp_map(const mp_map &in other) {
 		this = other; // we don't override opAssign, so member copy will be done
 		// have to do it this way because dictionary is not exposed to the outside
 	}
@@ -1284,7 +1284,7 @@ class mp_map {
 
 	// check for exact key match, not merely string coersion match
 	// if this returns true, then get(string(key)) should return the value you expect
-	bool has_key(mp_value@ key) const {
+	bool has_key(const mp_value@ key) const {
 		if (key is null) @key = mp_value();
 		const string keystring = string(key);
 		mp_value@ stored;
@@ -1301,7 +1301,7 @@ class mp_map {
 	}
 
 	// compatible with existing get convention
-	bool get(const string &in key, mp_value@ &out outval) {
+	bool get(const string &in key, mp_value@ &out outval) const {
 		return idict.get(key, @outval);
 	}
 
@@ -1623,7 +1623,7 @@ class mp_map {
 	}
 
 	// as maps can be stored inside values, we need equality testing here
-	bool opEquals(mp_map@ other) const {
+	bool opEquals(const mp_map@ other) const {
 		if (other is null) return false; // same as value
 		if (this is other) return true; // trivial
 		// try a few shortcuts to bale out early before having to do full, deep comparison
@@ -2457,7 +2457,7 @@ class mp_encoder {
 
 	// match on type, then pass to the following functions to handle format particularities, and writing their format bytes
 	// MPT_BOOLEAN and MPT_NIL
-	protected void encode_literal(mp_value@ v) {
+	protected void encode_literal(const mp_value@ v) {
 		assert(v.type == MPT_BOOLEAN || v.type == MPT_NIL, "non-literal value was passed to encoder::encode_literal");
 		dbgout("writing literal " + debug_enum(MPI_FORMAT, v.format));
 		switch (v.format) {
@@ -2474,7 +2474,7 @@ class mp_encoder {
 	}
 
 	// MPT_FLOAT
-	protected void encode_float(mp_value@ v) {
+	protected void encode_float(const mp_value@ v) {
 		assert(v.type == MPT_FLOAT, "non-float value was passed to encoder::encode_float");
 		dbgout("writing float value as " + debug_enum(MPI_FORMAT, v.format));
 		switch (v.format) {
@@ -2494,7 +2494,7 @@ class mp_encoder {
 	}
 
 	// MPT_INT
-	protected void encode_int(mp_value@ v) {
+	protected void encode_int(const mp_value@ v) {
 		assert(v.type == MPT_INT, "non-int value was passed to encoder::encode_int");
 		dbgout("writing int format " + debug_enum(MPI_FORMAT, v.format));
 		switch (v.format) {
@@ -2544,7 +2544,7 @@ class mp_encoder {
 	}
 
 	// MPT_STRING and MPT_BIN
-	protected void encode_string(mp_value@ v) {
+	protected void encode_string(const mp_value@ v) {
 		assert(v.type == MPT_STRING || v.type == MPT_BIN, "non-string type passed to encoder::encode_string");
 		const string data = v.get_string();
 		dbgout("writing string of length " + data.length() + " as " + debug_enum(MPI_FORMAT, v.format));
@@ -2575,7 +2575,7 @@ class mp_encoder {
 	}
 
 	// MPT_EXT
-	protected void encode_ext(mp_value@ v) {
+	protected void encode_ext(const mp_value@ v) {
 		assert(v.type == MPT_EXT, "non-ext type passed to encoder::encode_ext");
 		dbgout("writing ext format " + debug_enum(MPI_FORMAT, v.format));
 		mp_ext@ e = v.get_ext();
@@ -2607,7 +2607,7 @@ class mp_encoder {
 	}
 
 	// MPT_ARRAY
-	protected void encode_array(mp_value@ v, bool sort_map_keys, uint recursion_level) {
+	protected void encode_array(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
 		assert(v.type == MPT_ARRAY, "non-array type passed to encoder::encode_array");
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
@@ -2637,7 +2637,7 @@ class mp_encoder {
 	}
 
 	// MPT_MAP
-	protected void encode_map(mp_value@ v, bool sort_map_keys, uint recursion_level) {
+	protected void encode_map(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
 		assert(v.type == MPT_MAP, "non-map type passed to encoder::encode_map");
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
@@ -2674,7 +2674,7 @@ class mp_encoder {
 	}
 
 	// meant to be called by outside code via the write_value method if they have direct value handles, and also recursively by map and array code
-	protected void encode_value(mp_value@ v, bool sort_map_keys, uint recursion_level) {
+	protected void encode_value(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
 		if (v is null) this.encode_literal(mp_value()); // replace the null handle with the nil value, not equivalent!
 		else {
 			switch (v.type) {
@@ -2710,7 +2710,7 @@ class mp_encoder {
 	}
 
 	// public-facing method, deligates to the private one so caller can't fudge recursion level and also for rollback
-	void write_value(mp_value@ v, bool sort_map_keys = false) {
+	void write_value(const mp_value@ v, bool sort_map_keys = false) {
 		// stored positions should rollback be needed
 		uint64 read_before = bytes_consumed; // wrap possible -1 from EOF
 		uint64 unread_before = stream.available;
@@ -2889,15 +2889,15 @@ class mp_encoder {
 		this.write_value(@mp_value(v, true));
 	}
 
-	void write_array(mp_value@[] & v, bool sort_map_keys = false) {
+	void write_array(const mp_value@[] &in v, bool sort_map_keys = false) {
 		this.write_value(@mp_value(v), sort_map_keys);
 	}
 
-	void write_map(mp_map& v, bool sort_map_keys = false) {
+	void write_map(const mp_map &in v, bool sort_map_keys = false) {
 		this.write_value(@mp_value(v), sort_map_keys);
 	}
 
-	void write_ext(mp_ext& v) {
+	void write_ext(const mp_ext &in v) {
 		this.write_value(@mp_value(v));
 	}
 
@@ -2971,15 +2971,15 @@ class mp_encoder {
 		this.write_value(@mp_value(v, is_bin));
 	}
 
-	void write(mp_value@[] & v) {
+	void write(const mp_value@[] &in v) {
 		this.write_value(@mp_value(v));
 	}
 
-	void write(mp_map& v) {
+	void write(const mp_map &in v) {
 		this.write_value(@mp_value(v));
 	}
 
-	void write(mp_ext& v) {
+	void write(const mp_ext &in v) {
 		this.write_value(@mp_value(v));
 	}
 
@@ -3037,7 +3037,7 @@ class mp_encoder {
 */
 
 // dumps, dump a value to a string and return it immediately
-const string mp_dumps(mp_value@ v, bool sort_map_keys = false, bool strict_map_keys = true, uint max_recursion = 100) {
+const string mp_dumps(const mp_value@ v, bool sort_map_keys = false, bool strict_map_keys = true, uint max_recursion = 100) {
 	dbgout("dumps");
 	mp_encoder enc(strict_map_keys, max_recursion, 0, true);
 	enc.write_value(v, sort_map_keys);
@@ -3046,7 +3046,7 @@ const string mp_dumps(mp_value@ v, bool sort_map_keys = false, bool strict_map_k
 }
 
 // dumps_chain, dump a chain (array) of values to a string and return it immediately. Array is not serialized as array.
-const string mp_dumps_chain(mp_value@[]& v, bool sort_map_keys = false, bool strict_map_keys = true, uint max_recursion = 100) {
+const string mp_dumps_chain(const mp_value@[]& v, bool sort_map_keys = false, bool strict_map_keys = true, uint max_recursion = 100) {
 	dbgout("dumps_chain with " + v.length() + " values");
 	mp_encoder enc(strict_map_keys, max_recursion, 0, true);
 	for (uint i = 0; i < v.length(); i++)
