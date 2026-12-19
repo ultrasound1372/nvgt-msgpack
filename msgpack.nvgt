@@ -18,7 +18,7 @@
  *  3. This notice may not be removed or altered from any source distribution.
 */
 
-const string MP_VERSION = "1.1.0-alpha.1";
+const string MP_VERSION = "1.1.0-alpha.2";
 
 /* type enumeration
  * the generic type of each value, also called a format family
@@ -220,6 +220,11 @@ string mp__wrap_exception(const string &in exc) {
 	else return "msgpack internal error: " + exc;
 }
 
+// given a container's length and the three possible formats, yield the minimal one for that length
+mp_format mp__container_format(uint length, mp_format mpf_fix, mp_format mpf_16, mp_format mpf_32) {
+	return (length <= 0x0F ? mpf_fix : length <= 0xFFFF ? mpf_16 : mpf_32);
+}
+
 // class for all values read from the stream, to be stored in maps and arrays
 class mp_value {
 	const mp_type type {
@@ -231,21 +236,10 @@ class mp_value {
 			// to avoid re-wrapping, just recalculate format based on them
 			if (this.itype == MPT_ARRAY) {
 				mp_value@[]@ v = this.get_array();
-				if (v.length() > 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
-				mp_format format = MPF_UNDETERMINED;
-				uint len = v.length();
-				if (len <= 0x0F) format = MPF_FIXARRAY;
-				else if (len <= 0xFFFF) format = MPF_ARRAY16;
-				else format = MPF_ARRAY32;
-				return format;
+				return mp__container_format(v.length(), MPF_FIXARRAY, MPF_ARRAY16, MPF_ARRAY32);
 			} else if (this.itype == MPT_MAP) {
 				mp_map@ v = this.get_map();
-				mp_format format = MPF_UNDETERMINED;
-				uint len = v.get_size();
-				if (len <= 0x0F) format = MPF_FIXMAP;
-				else if (len <= 0xFFFF) format = MPF_MAP16;
-				else format = MPF_MAP32;
-				return format;
+				return mp__container_format(v.get_size(), MPF_FIXMAP, MPF_MAP16, MPF_MAP32);
 			}
 			// everything else doesn't matter, strings stored here can't be mutated from outside
 			else return this.iformat;
@@ -812,24 +806,14 @@ class mp_value {
 
 	mp_value(const mp_value@[] &in v) {
 		// ref not handle so can't be null
-		if (v.length() > 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
-		mp_format format = MPF_UNDETERMINED;
-		uint len = v.length();
-		if (len <= 0x0F) format = MPF_FIXARRAY;
-		else if (len <= 0xFFFF) format = MPF_ARRAY16;
-		else format = MPF_ARRAY32;
-		this.init(MPT_ARRAY, format, any(v));
+		// the any passes this by value, so you get a copy which is not const
+		// the fix format is used as a placeholder here; for containers, iformat is otherwise unused and the format property computes it from container size
+		this.init(MPT_ARRAY, MPF_FIXARRAY, any(v));
 	}
 
 	mp_value(const mp_map &in v) {
-		// ditto with ref
-		// don't have to check size because map return type is uint, so even if it were too big it can't tell us
-		mp_format format = MPF_UNDETERMINED;
-		uint len = v.get_size();
-		if (len <= 0x0F) format = MPF_FIXMAP;
-		else if (len <= 0xFFFF) format = MPF_MAP16;
-		else format = MPF_MAP32;
-		this.init(MPT_MAP, format, any(v));
+		// ditto with ref and format
+		this.init(MPT_MAP, MPF_FIXMAP, any(v));
 	}
 
 	mp_value(const mp_ext &in v) {
@@ -2343,6 +2327,19 @@ class mp_encoder {
 		}
 	}
 
+	// write out a container's header (its format and count), given its type and its length
+	private void encode_container_header(mp_type type, uint length) {
+		assert(type == MPT_ARRAY || type == MPT_MAP, "non-container value was passed to encoder::encode_container_header");
+		const mp_format format = (type == MPT_ARRAY ? mp__container_format(length, MPF_FIXARRAY, MPF_ARRAY16, MPF_ARRAY32) : mp__container_format(length, MPF_FIXMAP, MPF_MAP16, MPF_MAP32));
+		const int width = mp__infomap[format][MPI_COUNT];
+		if (width == MPC_SUBFIELD)
+			stream.write_uint8(uint8(format) | uint8(length));
+		else {
+			stream.write_uint8(format);
+			this.encode_count(width, length);
+		}
+	}
+
 	// some of the functions below have anextra parameter bool sort_map_keys
 	// this sorts the string representations of all map keys in ascending order, and is only present for functions that may end up recursively dealing with a map at some point, so that it may be passed all the way down to every map encoding
 	// likewise, they will also have a parameter recursion_level
@@ -2497,22 +2494,7 @@ class mp_encoder {
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
 		mp_value@[]@ a = v.get_array();
 		const uint len = a.length();
-		switch (v.format) {
-			case MPF_FIXARRAY: {
-				uint8 to_write = MPF_FIXARRAY | uint8(len);
-				stream.write_uint8(to_write);
-			}
-			break;
-			case MPF_ARRAY16:
-			case MPF_ARRAY32: {
-				stream.write_uint8(v.format);
-				this.encode_count(mp__infomap[v.format][MPI_COUNT], len);
-			}
-			break;
-			default:
-				throw("msgpack invalid format for array");
-				return;
-		}
+		this.encode_container_header(v.type, len);
 		// if we got here, the format byte and count have been written, now we write items
 		for (uint i = 0; i < len; i++)
 			this.encode_value(a[i], sort_map_keys, recursion_level);
@@ -2526,22 +2508,7 @@ class mp_encoder {
 		mp_map@ m = v.get_map();
 		mp_value@[][] @ p = m.get_pairs(sort_map_keys);
 		const uint len = p.length();
-		switch (v.format) {
-			case MPF_FIXMAP: {
-				uint8 to_write = MPF_FIXMAP | uint8(len);
-				stream.write_uint8(to_write);
-			}
-			break;
-			case MPF_MAP16:
-			case MPF_MAP32: {
-				stream.write_uint8(v.format);
-				this.encode_count(mp__infomap[v.format][MPI_COUNT], len);
-			}
-			break;
-			default:
-				throw("msgpack invalid format for map");
-				return;
-		}
+		this.encode_container_header(v.type, len);
 		// if we got here, format byte and count have been written, now write pairs
 		for (uint i = 0; i < len; i++) {
 			// check for type constraints
