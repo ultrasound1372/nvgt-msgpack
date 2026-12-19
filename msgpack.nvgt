@@ -209,7 +209,7 @@ const int[][] mp__prepare_infomap() {
 }
 
 // quick literal for comparing against uint_max, since strings cap out there
-const uint64 MP_UINT_MAX = 0xFFFFFFFF; // cap stream to string interchange at this size
+const uint64 MP__UINT_MAX = 0xFFFFFFFF; // cap stream to string interchange at this size
 
 // wrap any outgoing exceptions the library generates
 string mp__wrap_exception(const string &in exc) {
@@ -1743,7 +1743,7 @@ class mp_decoder {
 		if (bytes_consumed == 0) return false; // not EOF but nothing to compact
 		uint64 available = stream.available;
 		uint64 prev_consumed = bytes_consumed; // need this to pass to reseed, but the read will clobber it
-		if (available > MP_UINT_MAX) return false;
+		if (available > MP__UINT_MAX) return false;
 		const string unconsumed = stream.read(available); // everything that hasn't been consumed yet
 		reseed(prev_consumed, unconsumed);
 		return true;
@@ -2593,7 +2593,7 @@ class mp_encoder {
 		// stored positions should rollback be needed
 		uint64 read_before = bytes_consumed; // wrap possible -1 from EOF
 		uint64 unread_before = stream.available;
-		if (!leave_partial && (read_before + unread_before) > MP_UINT_MAX) {
+		if (!leave_partial && (read_before + unread_before) > MP__UINT_MAX) {
 			throw(MP_LARGE_BUFFER_EXCEPTION);
 			return;
 		}
@@ -2646,7 +2646,7 @@ class mp_encoder {
 		if (bytes_consumed == 0) return false; // not EOF but nothing to compact
 		uint64 available = stream.available;
 		uint64 prev_consumed = bytes_consumed; // need this to pass to reseed, but the read will clobber it
-		if (available > MP_UINT_MAX) return false;
+		if (available > MP__UINT_MAX) return false;
 		const string unconsumed = stream.read(available); // everything that hasn't been consumed yet
 		reseed(prev_consumed, unconsumed);
 		return true;
@@ -2670,7 +2670,7 @@ class mp_encoder {
 
 	string read(uint count = 0) {
 		const uint64 available = stream.available;
-		if (count == 0 || count > available) count = (available > MP_UINT_MAX ? MP_UINT_MAX : available);
+		if (count == 0 || count > available) count = (available > MP__UINT_MAX ? MP__UINT_MAX : available);
 		const string ret = (count > 0 ? stream.read(count) : "");
 		if (auto_compact_threshold > 0) auto_compact();
 		return ret;
@@ -2719,7 +2719,7 @@ class mp_encoder {
 
 	string flush() {
 		uint64 available = stream.available;
-		if (available > MP_UINT_MAX) {
+		if (available > MP__UINT_MAX) {
 			throw(MP_LARGE_BUFFER_EXCEPTION);
 			return "";
 		}
