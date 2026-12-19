@@ -168,6 +168,29 @@ See the remarks for the decoder's constructor for the other arguments.
 
 # Classes
 ## Usage Considerations
+### Value Formats and Round-Tripping
+Precisely which msgpack format a given value uses, and thus encodes as, depends on whether it was produced directly by a decoder or constructed by the user.
+
+#### Decoded Values
+
+- For all but arrays and maps, values produced by a decoder directly reflect how they were originally encoded, including overlong formats, larger numeric widths, and positive numbers in signed types. If these values are then passed directly to an encoder, the same bytes will be produced as those that created them.
+- For arrays and maps, the format dynamically changes based on their contents, since mutation is possible. An overlong encoding of an array or map will produce (and re-encode) the smallest format necessary to hold their contents at the time of query or encode.
+- Maps are internally unordered and are unlikely to encode to the same ordered sequence that they were decoded from.
+- As noted elsewhere, duplicate keys in the source data, as well as collisions from string coercion, may result in a map losing elements during decode.
+
+Pulling the data out of a decoded value and writing it into a fresh value discards msgpack-specific source attributes, so only the value construction rules apply.
+
+#### Value Construction
+When converting program data into msgpack values via direct value construction, map sets, or encoder writes, the following apply:
+
+- All integers are stored as the smallest format capable of holding the given value. If the integer is positive, this value is always unsigned, regardless of the original type.
+- Doubles are stored as floats if converting to float loses no precision.
+- String and bin values are stored as the smallest format necessary to hold their contents, with fixstr preferred for strings when possible.
+- Arrays and maps are shallow copied, and their format dynamically adapts to their size.
+- Ext types are stored as the smallest format necessary to hold their data, with fixext preferred when possible.
+- Vectors are stored as this library's vector ext type (86).
+- NVGT timestamps are stored as ext type -1 through **mp_timestamp**, with the nanoseconds portion holding 0 in the last three digits.
+
 ### Thread Safety
 All of the objects in this library do not contain any locks or other concurrency primitives to keep them well-behaved under concurrent modification. When using them in a multithreaded application, keep the following in mind.
 
@@ -235,7 +258,7 @@ If you wish to support serialization and deserialization of your own custom obje
 2. Throws an exception if the string is longer than (2^32)-1 bytes, as that is the highest length that can be represented in msgpack. The function of the **is_bin** boolean is to decide whether it should be packed as msgpack's str or bin types. By default, all strings are packed as text, and should be valid UTF-8. If it should be treated as an opaque bytestring, pass true as the second argument. Note that this constructor does not support implicit conversion of strings due to the second parameter, which is kept by design. To coerce a string to a value, call it explicitly.
 3. Throws an exception if the map or array has more than (2^32)-1 items. The passed in value should be a reference rather than a handle to avoid any passing of null. Passing of the reference in this case results in a shallow copy being made, so further modifications to the original object which was wrapped is not reflected in the value. If you retrieve a handle back to the stored map or array, however, modification is possible, and the format property will change to reflect any modifications to the size. It is best if you save value wrapping to as late as possible to avoid synchronization issues.
 4. Throws an exception if the ext object's data is longer than (2^32)-1 bytes.
-5. Any numeric values passed in will be coerced to the smallest type capable of representing that number before encoding, to take up the smallest number of bytes. In addition, all positive numbers will be coerced to unsigned types before this takes place, leaving negative numbers to use the signed encodings alone. As such, the format of the resulting value objects depends on the actual number rather than the type that was passed in. This does not apply to value given from decoders, which use the wire format directly.
+5. Any numeric values passed in will be coerced to the smallest type capable of representing that number before encoding, to take up the smallest number of bytes. In addition, all positive numbers will be coerced to unsigned types before this takes place, leaving negative numbers to use the signed encodings alone. As such, the format of the resulting value objects depends on the actual number rather than the type that was passed in. This does not apply to values given from decoders, which use the original format directly.
 6. The 1.0.0 sanctioned way to perform this conversion was to explicitly pass through either `mp_ext` or `mp_timestamp`, but implicit conversion operations on the builtin types would still compile and produce silently wrong data if one is passed straight to a value. Vectors implicitly convert to strings of the form `(x, y, z)` and NVGT timestamps implicitly convert to an `int64` representing the number of microseconds. For this reason, these constructors were added in 1.1.0 to close that hole and correctly encode such slips. This has the effect of officially blessing direct conversions of vectors and NVGT timestamps to values. Symmetric getters and conversions from values directly are not defined.
 
 ### Methods
