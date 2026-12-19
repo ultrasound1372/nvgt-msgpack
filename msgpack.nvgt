@@ -155,8 +155,8 @@ enum mp_info_type {
 }
 
 // the mapping itself
-const int[][] mp_infomap = mp_prepare_infomap();
-const int[][] mp_prepare_infomap() {
+const int[][] mp__infomap = mp__prepare_infomap();
+const int[][] mp__prepare_infomap() {
 	int[][] tinfomap(256);
 	tinfomap[MPF_NIL] = {MPF_NIL, MPT_NIL, MPCT_EMPTY, MPC_EMPTY};
 	tinfomap[MP_INVALID] = {MP_INVALID, MPT_UNDETERMINED, MPCT_UNDETERMINED, MPC_UNDETERMINED};
@@ -212,7 +212,7 @@ const int[][] mp_prepare_infomap() {
 const uint64 MP_UINT_MAX = 0xFFFFFFFF; // cap stream to string interchange at this size
 
 // wrap any outgoing exceptions the library generates
-string mp_wrap_exception(const string &in exc) {
+string mp__wrap_exception(const string &in exc) {
 	if (exc.starts_with("msgpack")) return exc;
 	else if (exc == "Too large array size") return MP_LARGE_VALUE_EXCEPTION;
 	else if (exc == "Out of memory") return MP_OOM_EXCEPTION;
@@ -303,7 +303,7 @@ class mp_value {
 	// convenience function used by all the constructors, since you can't call this.
 	private void init(mp_type type, mp_format format, any@ content) {
 		assert(type != MPT_UNDETERMINED && format != MPF_UNDETERMINED, "Undetermined type and/or format in value initialization");
-		assert(mp_infomap[format][MPI_TYPE] == type, "type/format mismatch in value initialization");
+		assert(mp__infomap[format][MPI_TYPE] == type, "type/format mismatch in value initialization");
 		this.itype = type;
 		this.iformat = format;
 		@this.content = @content;
@@ -1883,10 +1883,10 @@ class mp_decoder {
 			return state;
 		}
 		uint8 byte = stream.read_uint8();
-		mp_format format = mp_format(mp_infomap[byte][MPI_FORMAT]);
-		mp_type type = mp_type(mp_infomap[byte][MPI_TYPE]);
-		mp_count_type count_type = mp_count_type(mp_infomap[byte][MPI_COUNT_TYPE]);
-		mp_count count = mp_count(mp_infomap[byte][MPI_COUNT]);
+		mp_format format = mp_format(mp__infomap[byte][MPI_FORMAT]);
+		mp_type type = mp_type(mp__infomap[byte][MPI_TYPE]);
+		mp_count_type count_type = mp_count_type(mp__infomap[byte][MPI_COUNT_TYPE]);
+		mp_count count = mp_count(mp__infomap[byte][MPI_COUNT]);
 		if (format == MP_INVALID) {
 			// this byte should never appear in this position, jam and abort!
 			set_state(MPDS_INVALID);
@@ -2122,7 +2122,7 @@ class mp_decoder {
 				// set state to invalid and rethrow, so that the entire stack of decoders becomes invalid.
 				string exc = get_exception_info();
 				set_state(MPDS_INVALID);
-				throw(mp_wrap_exception(exc));
+				throw(mp__wrap_exception(exc));
 				return MPDS_INVALID;
 			}
 		} else if (cur_count_type == MPCT_ITEMS2X) {
@@ -2149,7 +2149,7 @@ class mp_decoder {
 				// set state to invalid and rethrow, so that the entire stack of decoders becomes invalid.
 				const string exc = get_exception_info();
 				set_state(MPDS_INVALID);
-				throw(mp_wrap_exception(exc));
+				throw(mp__wrap_exception(exc));
 			}
 		} else {
 			set_state(MPDS_INVALID); // what state have you gotten me in, anyway?
@@ -2449,7 +2449,7 @@ class mp_encoder {
 			case MPF_BIN16:
 			case MPF_BIN32: {
 				stream.write_uint8(v.format); // any of those
-				this.encode_count(mp_infomap[v.format][MPI_COUNT], data.length()); // length of string in the proper number of bytes
+				this.encode_count(mp__infomap[v.format][MPI_COUNT], data.length()); // length of string in the proper number of bytes
 			}
 			break;
 			default:
@@ -2479,7 +2479,7 @@ class mp_encoder {
 			case MPF_EXT16:
 			case MPF_EXT32:
 				stream.write_uint8(v.format);
-				this.encode_count(mp_infomap[v.format][MPI_COUNT], data.length()); // length of string in the proper number of bytes
+				this.encode_count(mp__infomap[v.format][MPI_COUNT], data.length()); // length of string in the proper number of bytes
 				break;
 			default:
 				throw("msgpack invalid format for ext");
@@ -2506,7 +2506,7 @@ class mp_encoder {
 			case MPF_ARRAY16:
 			case MPF_ARRAY32: {
 				stream.write_uint8(v.format);
-				this.encode_count(mp_infomap[v.format][MPI_COUNT], len);
+				this.encode_count(mp__infomap[v.format][MPI_COUNT], len);
 			}
 			break;
 			default:
@@ -2535,7 +2535,7 @@ class mp_encoder {
 			case MPF_MAP16:
 			case MPF_MAP32: {
 				stream.write_uint8(v.format);
-				this.encode_count(mp_infomap[v.format][MPI_COUNT], len);
+				this.encode_count(mp__infomap[v.format][MPI_COUNT], len);
 			}
 			break;
 			default:
@@ -2603,7 +2603,7 @@ class mp_encoder {
 				stream.rseek(stream.rpos); // fix available
 			} catch {
 				const string exc = get_exception_info();
-				if (!leave_partial && mp_wrap_exception(exc) != "msgpack out of memory") {
+				if (!leave_partial && mp__wrap_exception(exc) != "msgpack out of memory") {
 					// roll back to previous state
 					uint64 size_before = read_before + unread_before; // All the way up to the last byte before this write. Sum was already confirmed to be safe when narrowed
 					string temp;
@@ -2620,7 +2620,7 @@ class mp_encoder {
 				throw(exc);
 			}
 		} catch {
-			throw(mp_wrap_exception(get_exception_info()));
+			throw(mp__wrap_exception(get_exception_info()));
 		}
 	}
 
