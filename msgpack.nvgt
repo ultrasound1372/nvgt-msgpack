@@ -2488,27 +2488,23 @@ class mp_encoder {
 	}
 
 	// MPT_ARRAY
-	protected void encode_array(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
-		assert(v.type == MPT_ARRAY, "non-array type passed to encoder::encode_array");
+	protected void encode_array(const mp_value@[] &in v, bool sort_map_keys, uint recursion_level) {
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
-		mp_value@[]@ a = v.get_array();
-		const uint len = a.length();
-		this.encode_container_header(v.type, len);
+		const uint len = v.length();
+		this.encode_container_header(MPT_ARRAY, len);
 		// if we got here, the format byte and count have been written, now we write items
 		for (uint i = 0; i < len; i++)
-			this.encode_value(a[i], sort_map_keys, recursion_level);
+			this.encode_value(v[i], sort_map_keys, recursion_level);
 	}
 
 	// MPT_MAP
-	protected void encode_map(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
-		assert(v.type == MPT_MAP, "non-map type passed to encoder::encode_map");
+	protected void encode_map(const mp_map &in v, bool sort_map_keys, uint recursion_level) {
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
-		mp_map@ m = v.get_map();
-		mp_value@[][] @ p = m.get_pairs(sort_map_keys);
+		mp_value@[][] @ p = v.get_pairs(sort_map_keys);
 		const uint len = p.length();
-		this.encode_container_header(v.type, len);
+		this.encode_container_header(MPT_MAP, len);
 		// if we got here, format byte and count have been written, now write pairs
 		for (uint i = 0; i < len; i++) {
 			// check for type constraints
@@ -2543,10 +2539,10 @@ class mp_encoder {
 					this.encode_ext(v);
 					break;
 				case MPT_ARRAY:
-					this.encode_array(v, sort_map_keys, recursion_level + 1);
+					this.encode_array(v.get_array(), sort_map_keys, recursion_level + 1);
 					break;
 				case MPT_MAP:
-					this.encode_map(v, sort_map_keys, recursion_level + 1);
+					this.encode_map(v.get_map(), sort_map_keys, recursion_level + 1);
 					break;
 				default:
 					throw("msgpack invalid value type");
