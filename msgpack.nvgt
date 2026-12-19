@@ -18,7 +18,7 @@
  *  3. This notice may not be removed or altered from any source distribution.
 */
 
-const string MP_VERSION = "1.1.0-alpha.1";
+const string MP_VERSION = "1.1.0-alpha.2";
 
 /* type enumeration
  * the generic type of each value, also called a format family
@@ -209,7 +209,7 @@ const int[][] mp__prepare_infomap() {
 }
 
 // quick literal for comparing against uint_max, since strings cap out there
-const uint64 MP_UINT_MAX = 0xFFFFFFFF; // cap stream to string interchange at this size
+const uint64 MP__UINT_MAX = 0xFFFFFFFF; // cap stream to string interchange at this size
 
 // wrap any outgoing exceptions the library generates
 string mp__wrap_exception(const string &in exc) {
@@ -218,6 +218,11 @@ string mp__wrap_exception(const string &in exc) {
 	else if (exc == "Out of memory") return MP_OOM_EXCEPTION;
 	else if (exc.lower().find("alloc") > -1) return MP_OOM_EXCEPTION;
 	else return "msgpack internal error: " + exc;
+}
+
+// given a container's length and the three possible formats, yield the minimal one for that length
+mp_format mp__container_format(uint length, mp_format mpf_fix, mp_format mpf_16, mp_format mpf_32) {
+	return (length <= 0x0F ? mpf_fix : length <= 0xFFFF ? mpf_16 : mpf_32);
 }
 
 // class for all values read from the stream, to be stored in maps and arrays
@@ -231,21 +236,10 @@ class mp_value {
 			// to avoid re-wrapping, just recalculate format based on them
 			if (this.itype == MPT_ARRAY) {
 				mp_value@[]@ v = this.get_array();
-				if (v.length() > 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
-				mp_format format = MPF_UNDETERMINED;
-				uint len = v.length();
-				if (len <= 0x0F) format = MPF_FIXARRAY;
-				else if (len <= 0xFFFF) format = MPF_ARRAY16;
-				else format = MPF_ARRAY32;
-				return format;
+				return mp__container_format(v.length(), MPF_FIXARRAY, MPF_ARRAY16, MPF_ARRAY32);
 			} else if (this.itype == MPT_MAP) {
 				mp_map@ v = this.get_map();
-				mp_format format = MPF_UNDETERMINED;
-				uint len = v.get_size();
-				if (len <= 0x0F) format = MPF_FIXMAP;
-				else if (len <= 0xFFFF) format = MPF_MAP16;
-				else format = MPF_MAP32;
-				return format;
+				return mp__container_format(v.get_size(), MPF_FIXMAP, MPF_MAP16, MPF_MAP32);
 			}
 			// everything else doesn't matter, strings stored here can't be mutated from outside
 			else return this.iformat;
@@ -824,26 +818,16 @@ class mp_value {
 
 	mp_value(const mp_value@[] &in v) {
 		// ref not handle so can't be null
+		// the any passes this by value, so you get a copy which is not const
+		// the fix format is used as a placeholder here; for containers, iformat is otherwise unused and the format property computes it from container size
 		mp__dbgout("array value constructor, size " + v.length());
-		if (v.length() > 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
-		mp_format format = MPF_UNDETERMINED;
-		uint len = v.length();
-		if (len <= 0x0F) format = MPF_FIXARRAY;
-		else if (len <= 0xFFFF) format = MPF_ARRAY16;
-		else format = MPF_ARRAY32;
-		this.init(MPT_ARRAY, format, any(v));
+		this.init(MPT_ARRAY, MPF_FIXARRAY, any(v));
 	}
 
 	mp_value(const mp_map &in v) {
-		// ditto with ref
-		// don't have to check size because map return type is uint, so even if it were too big it can't tell us
+		// ditto with ref and format
 		mp__dbgout("map value constructor, size " + v.get_size());
-		mp_format format = MPF_UNDETERMINED;
-		uint len = v.get_size();
-		if (len <= 0x0F) format = MPF_FIXMAP;
-		else if (len <= 0xFFFF) format = MPF_MAP16;
-		else format = MPF_MAP32;
-		this.init(MPT_MAP, format, any(v));
+		this.init(MPT_MAP, MPF_FIXMAP, any(v));
 	}
 
 	mp_value(const mp_ext &in v) {
@@ -1781,7 +1765,7 @@ class mp_decoder {
 		if (bytes_consumed == 0) return false; // not EOF but nothing to compact
 		uint64 available = stream.available;
 		uint64 prev_consumed = bytes_consumed; // need this to pass to reseed, but the read will clobber it
-		if (available > MP_UINT_MAX) return false;
+		if (available > MP__UINT_MAX) return false;
 		const string unconsumed = stream.read(available); // everything that hasn't been consumed yet
 		mp__dbgout("compacting buffer");
 		reseed(prev_consumed, unconsumed);
@@ -2450,6 +2434,20 @@ class mp_encoder {
 		}
 	}
 
+	// write out a container's header (its format and count), given its type and its length
+	private void encode_container_header(mp_type type, uint length) {
+		assert(type == MPT_ARRAY || type == MPT_MAP, "non-container value was passed to encoder::encode_container_header");
+		const mp_format format = (type == MPT_ARRAY ? mp__container_format(length, MPF_FIXARRAY, MPF_ARRAY16, MPF_ARRAY32) : mp__container_format(length, MPF_FIXMAP, MPF_MAP16, MPF_MAP32));
+		mp__dbgout("writing container header " + mp__debug_enum(MPI_FORMAT, format) + " (" + length + " items)");
+		const int width = mp__infomap[format][MPI_COUNT];
+		if (width == MPC_SUBFIELD)
+			stream.write_uint8(uint8(format) | uint8(length));
+		else {
+			stream.write_uint8(format);
+			this.encode_count(width, length);
+		}
+	}
+
 	// some of the functions below have anextra parameter bool sort_map_keys
 	// this sorts the string representations of all map keys in ascending order, and is only present for functions that may end up recursively dealing with a map at some point, so that it may be passed all the way down to every map encoding
 	// likewise, they will also have a parameter recursion_level
@@ -2608,61 +2606,23 @@ class mp_encoder {
 	}
 
 	// MPT_ARRAY
-	protected void encode_array(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
-		assert(v.type == MPT_ARRAY, "non-array type passed to encoder::encode_array");
+	protected void encode_array(const mp_value@[] &in v, bool sort_map_keys, uint recursion_level) {
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
-		mp_value@[]@ a = v.get_array();
-		const uint len = a.length();
-		mp__dbgout("writing array format " + mp__debug_enum(MPI_FORMAT, v.format) + " (" + len + " items");
-		switch (v.format) {
-			case MPF_FIXARRAY: {
-				uint8 to_write = MPF_FIXARRAY | uint8(len);
-				stream.write_uint8(to_write);
-			}
-			break;
-			case MPF_ARRAY16:
-			case MPF_ARRAY32: {
-				stream.write_uint8(v.format);
-				this.encode_count(mp__infomap[v.format][MPI_COUNT], len);
-			}
-			break;
-			default:
-				mp__dbgout("default of switch in encode_array");
-				throw("msgpack invalid format for array");
-				return;
-		}
+		const uint len = v.length();
+		this.encode_container_header(MPT_ARRAY, len);
 		// if we got here, the format byte and count have been written, now we write items
 		for (uint i = 0; i < len; i++)
-			this.encode_value(a[i], sort_map_keys, recursion_level);
+			this.encode_value(v[i], sort_map_keys, recursion_level);
 	}
 
 	// MPT_MAP
-	protected void encode_map(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
-		assert(v.type == MPT_MAP, "non-map type passed to encoder::encode_map");
+	protected void encode_map(const mp_map &in v, bool sort_map_keys, uint recursion_level) {
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
-		mp_map@ m = v.get_map();
-		mp_value@[][] @ p = m.get_pairs(sort_map_keys);
+		mp_value@[][] @ p = v.get_pairs(sort_map_keys);
 		const uint len = p.length();
-		mp__dbgout("writing map format " + mp__debug_enum(MPI_FORMAT, v.format) + " (" + len + " items");
-		switch (v.format) {
-			case MPF_FIXMAP: {
-				uint8 to_write = MPF_FIXMAP | uint8(len);
-				stream.write_uint8(to_write);
-			}
-			break;
-			case MPF_MAP16:
-			case MPF_MAP32: {
-				stream.write_uint8(v.format);
-				this.encode_count(mp__infomap[v.format][MPI_COUNT], len);
-			}
-			break;
-			default:
-				mp__dbgout("default of switch in encode_map");
-				throw("msgpack invalid format for map");
-				return;
-		}
+		this.encode_container_header(MPT_MAP, len);
 		// if we got here, format byte and count have been written, now write pairs
 		for (uint i = 0; i < len; i++) {
 			// check for type constraints
@@ -2697,10 +2657,10 @@ class mp_encoder {
 					this.encode_ext(v);
 					break;
 				case MPT_ARRAY:
-					this.encode_array(v, sort_map_keys, recursion_level + 1);
+					this.encode_array(v.get_array(), sort_map_keys, recursion_level + 1);
 					break;
 				case MPT_MAP:
-					this.encode_map(v, sort_map_keys, recursion_level + 1);
+					this.encode_map(v.get_map(), sort_map_keys, recursion_level + 1);
 					break;
 				default:
 					mp__dbgout("default of switch in encode_value");
@@ -2710,19 +2670,24 @@ class mp_encoder {
 		}
 	}
 
-	// public-facing method, deligates to the private one so caller can't fudge recursion level and also for rollback
-	void write_value(const mp_value@ v, bool sort_map_keys = false) {
+	// top-level encode, handling rollback as well as direct references to arrays and maps, to avoid internal copies
+	private void encode_root(const mp_value@ v, const mp_value@[]@ a, const mp_map@ m, bool sort_map_keys) {
 		// stored positions should rollback be needed
 		uint64 read_before = bytes_consumed; // wrap possible -1 from EOF
 		uint64 unread_before = stream.available;
-		if (!leave_partial && (read_before + unread_before) > MP_UINT_MAX) {
+		if (!leave_partial && (read_before + unread_before) > MP__UINT_MAX) {
 			mp__dbgout("write_value may try to roll back "+(read_before+unread_before)+" byte buffer");
 			throw(MP_LARGE_BUFFER_EXCEPTION);
 			return;
 		}
 		try {
 			try {
-				encode_value(v, sort_map_keys, 0);
+				if (m !is null)
+					encode_map(m, sort_map_keys, 1);
+				else if (a !is null)
+					encode_array(a, sort_map_keys, 1);
+				else
+					encode_value(v, sort_map_keys, 0); // even if v is null, this becomes nil
 				stream.rseek(stream.rpos); // fix available
 			} catch {
 				const string exc = get_exception_info();
@@ -2749,6 +2714,11 @@ class mp_encoder {
 		}
 	}
 
+	// public-facing method for writing a generic value, delegates to encode_root to handle rollback and avoid fudging recursion level
+	void write_value(const mp_value@ v, bool sort_map_keys = false) {
+		this.encode_root(v, null, null, sort_map_keys);
+	}
+
 	// for compaction
 	uint64 get_bytes_consumed() const property {
 		return (stream !is null && stream.good ? stream.rpos : 0);
@@ -2772,7 +2742,7 @@ class mp_encoder {
 		if (bytes_consumed == 0) return false; // not EOF but nothing to compact
 		uint64 available = stream.available;
 		uint64 prev_consumed = bytes_consumed; // need this to pass to reseed, but the read will clobber it
-		if (available > MP_UINT_MAX) return false;
+		if (available > MP__UINT_MAX) return false;
 		const string unconsumed = stream.read(available); // everything that hasn't been consumed yet
 		mp__dbgout("compacting buffer");
 		reseed(prev_consumed, unconsumed);
@@ -2804,7 +2774,7 @@ class mp_encoder {
 
 	string read(uint count = 0) {
 		const uint64 available = stream.available;
-		if (count == 0 || count > available) count = (available > MP_UINT_MAX ? MP_UINT_MAX : available);
+		if (count == 0 || count > available) count = (available > MP__UINT_MAX ? MP__UINT_MAX : available);
 		const string ret = (count > 0 ? stream.read(count) : "");
 		if (auto_compact_threshold > 0) auto_compact();
 		return ret;
@@ -2853,7 +2823,7 @@ class mp_encoder {
 
 	string flush() {
 		uint64 available = stream.available;
-		if (available > MP_UINT_MAX) {
+		if (available > MP__UINT_MAX) {
 			mp__dbgout("flush encountered "+available+" byte buffer");
 			throw(MP_LARGE_BUFFER_EXCEPTION);
 			return "";
@@ -2891,11 +2861,11 @@ class mp_encoder {
 	}
 
 	void write_array(const mp_value@[] &in v, bool sort_map_keys = false) {
-		this.write_value(@mp_value(v), sort_map_keys);
+		this.encode_root(null, v, null, sort_map_keys);
 	}
 
 	void write_map(const mp_map &in v, bool sort_map_keys = false) {
-		this.write_value(@mp_value(v), sort_map_keys);
+		this.encode_root(null, null, v, sort_map_keys);
 	}
 
 	void write_ext(const mp_ext &in v) {
@@ -2973,11 +2943,11 @@ class mp_encoder {
 	}
 
 	void write(const mp_value@[] &in v) {
-		this.write_value(@mp_value(v));
+		this.write_array(v);
 	}
 
 	void write(const mp_map &in v) {
-		this.write_value(@mp_value(v));
+		this.write_map(v);
 	}
 
 	void write(const mp_ext &in v) {
