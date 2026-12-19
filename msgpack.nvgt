@@ -2551,8 +2551,8 @@ class mp_encoder {
 		}
 	}
 
-	// public-facing method, deligates to the private one so caller can't fudge recursion level and also for rollback
-	void write_value(const mp_value@ v, bool sort_map_keys = false) {
+	// top-level encode, handling rollback as well as direct references to arrays and maps, to avoid internal copies
+	private void encode_root(const mp_value@ v, const mp_value@[]@ a, const mp_map@ m, bool sort_map_keys) {
 		// stored positions should rollback be needed
 		uint64 read_before = bytes_consumed; // wrap possible -1 from EOF
 		uint64 unread_before = stream.available;
@@ -2562,7 +2562,12 @@ class mp_encoder {
 		}
 		try {
 			try {
-				encode_value(v, sort_map_keys, 0);
+				if (m !is null)
+					encode_map(m, sort_map_keys, 1);
+				else if (a !is null)
+					encode_array(a, sort_map_keys, 1);
+				else
+					encode_value(v, sort_map_keys, 0); // even if v is null, this becomes nil
 				stream.rseek(stream.rpos); // fix available
 			} catch {
 				const string exc = get_exception_info();
@@ -2585,6 +2590,11 @@ class mp_encoder {
 		} catch {
 			throw(mp__wrap_exception(get_exception_info()));
 		}
+	}
+
+	// public-facing method for writing a generic value, delegates to encode_root to handle rollback and avoid fudging recursion level
+	void write_value(const mp_value@ v, bool sort_map_keys = false) {
+		this.encode_root(v, null, null, sort_map_keys);
 	}
 
 	// for compaction
@@ -2719,11 +2729,11 @@ class mp_encoder {
 	}
 
 	void write_array(const mp_value@[] &in v, bool sort_map_keys = false) {
-		this.write_value(@mp_value(v), sort_map_keys);
+		this.encode_root(null, v, null, sort_map_keys);
 	}
 
 	void write_map(const mp_map &in v, bool sort_map_keys = false) {
-		this.write_value(@mp_value(v), sort_map_keys);
+		this.encode_root(null, null, v, sort_map_keys);
 	}
 
 	void write_ext(const mp_ext &in v) {
@@ -2801,11 +2811,11 @@ class mp_encoder {
 	}
 
 	void write(const mp_value@[] &in v) {
-		this.write_value(@mp_value(v));
+		this.write_array(v);
 	}
 
 	void write(const mp_map &in v) {
-		this.write_value(@mp_value(v));
+		this.write_map(v);
 	}
 
 	void write(const mp_ext &in v) {

@@ -198,6 +198,7 @@ All of the objects in this library do not contain any locks or other concurrency
 - **mp_value** objects are immutable depending on the type of value they store. When storing anything other than maps and arrays, they are immutable in truth, and may be treated accordingly. When storing maps and arrays, however, it is possible for a clever caller to mutate the array and map that is stored inside the value even while other callers hold it. These changes are reflected in the format property if the encoding would change under sequential execution, but under concurrent execution such values should be handled with care. Ideally by not mutating them after they have been made into values.
 - **mp_map** objects and arrays of values (`mp_value@[]@`), are not thread safe. Arrays are not thread safe in NVGT, and neither are the underlying dictionaries used by `mp_map`.
 - **mp_encoder** and **mp_decoder** objects are not thread safe. Their internal state as well as the datastreams they hold are likely to be corrupted if called concurrently. For this reason, these objects should ideally belong to only one thread.
+- **mp_encoder** objects operate directly on containers passed to them, at the top level and with any nesting. Modifying a container from another thread while an encoder is encoding it is undefined behavior.
 
 All but **mp_encoder** and **mp_decoder** objects are safe to be passed between threads, especially via some thread safe transport such as a synchronized queue. It is allowed to construct a value on one thread and have it encoded on another, so long as the value is never modified after handing it off.
 
@@ -862,7 +863,7 @@ void write(const ? &in v);
 - `const ? &in v`: An argument of type `bool`, `float`, `double`, `string`, `(u)int8/16/32/64`, `mp_value@[]`, `mp_map`, `mp_ext`, `vector`, or `timestamp`. This is the value to be serialized.
 
 ##### Remarks
-This method guesses the type via a full set of overloads, just as `mp_map.set` does, and internally calls `write_value(@value(v))`.
+This method guesses the type via a full set of overloads, just as `mp_map.set` does, and internally calls `write_value(@mp_value(v))`, for all but arrays and maps. For arrays and maps it calls `write_array()` and `write_map()`, which pass the value directly down without copying the container.
 
 #### Explicit Writers (write_*)
 Write methods with named types, rather than mere deduction based on their argument.
@@ -870,34 +871,35 @@ Write methods with named types, rather than mere deduction based on their argume
 1. `void write_nil();` (1)
 2. `void write_array(const mp_value@[] &in v);` (2)
 3. `void write_map(const mp_map &in v);` (2)
-4. `void write_ext(const mp_ext &in v);` (2)
-5. `void write_string(string v);` (3)
-6. `void write_bin(string v);` (4)
+4. `void write_ext(const mp_ext &in v);` (3)
+5. `void write_string(string v);` (4)
+6. `void write_bin(string v);` (5)
 7. `void write_bool(bool v);`
 8. `void write_float(float v);`
 9. `void write_double(double v);`
-10. `void write_uint8(uint8 v);` (5)
-11. `void write_int8(int8 v);` (5)
-12. `void write_uint16(uint16 v);` (5)
-13. `void write_int16(int16 v);` (5)
-14. `void write_uint32(uint32 v);` or `void write_uint(uint v)` (5)
-15. `void write_int32(int32 v);` or `void write_int(int v);` (5)
-16. `void write_uint64(uint64 v);` (5)
-17. `void write_int64(int64 v);` (5)
-18. `void write_vector(vector v);` (6)
-19. `void write_timestamp(timestamp v);` (6)
+10. `void write_uint8(uint8 v);` (6)
+11. `void write_int8(int8 v);` (6)
+12. `void write_uint16(uint16 v);` (6)
+13. `void write_int16(int16 v);` (6)
+14. `void write_uint32(uint32 v);` or `void write_uint(uint v)` (6)
+15. `void write_int32(int32 v);` or `void write_int(int v);` (6)
+16. `void write_uint64(uint64 v);` (6)
+17. `void write_int64(int64 v);` (6)
+18. `void write_vector(vector v);` (7)
+19. `void write_timestamp(timestamp v);` (7)
 
 ##### Notes
 
 1. Only write method that takes no value argument, as it simply writes a nil value. Equivalent to `mp_encoder.write_value(null);` which itself is equivalent to `mp_encoder.write_value(mp_value());`. Provided to be more explicit and easier to read.
 2. As with value constructors, required to be a reference so you cannot pass null. Mutation tracking is not valid beyond this point, once the data is encoded it will not change. Any further mutations to the object will result in the object and the data serialized from it being out of sync. Exceptions thrown by these calls may have left partial data in the buffer, constituting an invalid msgpack stream, unless rolled back.
-3. Stores value as the text (str) type.
-4. Stores value as the binary (bin) type. Equivalent to `write_value(mp_value(v, true));`. Provided to be more explicit and easier to read.
-5. Unlike the overloaded write method, which will take your variable type as-is and convert based on that, these methods will coerce your variable to the type of the argument and work based on that. The same size and sign conversions apply.
-6. As with value constructors, automatically wraps the input in the corresponding extension types.
+3. As with the value constructor, required to be a reference so you cannot pass null.
+4. Stores value as the text (str) type.
+5. Stores value as the binary (bin) type. Equivalent to `write_value(mp_value(v, true));`. Provided to be more explicit and easier to read.
+6. Unlike the overloaded write method, which will take your variable type as-is and convert based on that, these methods will coerce your variable to the type of the argument and work based on that. The same size and sign conversions apply.
+7. As with value constructors, automatically wraps the input in the corresponding extension types.
 
 ##### Remarks
-These methods are for writing types explicitly rather than using the automatic conversion presented by the regular overloaded write method, and without requiring you to use the bare value method. As with the overloaded write method, they internally map to calling `write_value(@value(v))`.
+These methods are for writing types explicitly rather than using the automatic conversion presented by the regular overloaded write method, and without requiring you to use `write_value()`. As with the overloaded write method, they internally map to calling `write_value(@mp_value(v))`, except for arrays and maps. For arrays and maps, they pass the given object directly to the encoding logic, which means they will read the container itself during encoding.
 
 #### read
 Reads some number of bytes from the internal stream that data is written to.
