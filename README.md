@@ -37,7 +37,7 @@ This enumeration stores all possible types that msgpack is capable of representi
 - **MPT_STRING**: A text string. Importantly, according to the version 2 specification, all values of this type should be encoded in valid UTF-8, I.E. this is not for storing arbitrary bytes. Maps to NVGT's string type, where this constraint is not enforced, NVGT strings may contain arbitrary bytes.
 - **MPT_BIN**: A binary string (bytestring). Designed for serializing binary data rather than text. Correct usage of this and the above string type for their respective purposes is crucial to interoperability with other msgpack libraries and any defined schema applications may use. Also maps to NVGT's string type.
 - **MPT_ARRAY**: An array, also called a list in some languages, functionally equivalent to JSON's array type. Stores a series of values accessed by an index in a well-defined order. Like JSON, arrays need not be homogeneous, I.E. an array can contain any combination of values within it. Maps to an array of value handles (`mp_value@[]`) in NVGT.
-- **MPT_MAP**: A mapping, also called a dictionary or dict, similar to JSON's object type. Associates keys with values. Maps to `mp_map` objects in NVGT. NVGT dictionaries allow only strings as keys, and for API compatibility and ease of use this is preserved in this library's map object. Msgpack itself places no constraints on keys, including the existence of duplicate keys, but many libraries require these types be easily hashable and that there are no duplicates. This library will silently coerce integer, float, boolean, and nil values to string representations to allow loading such data if not in strict mode, and will always coerce bin types, but note that this adds the potential of coerced values ending up as duplicate keys, at which point the original value may be lost. If you attempt to deserialize a dictionary which stores array, map, or extension types as keys, an exception will be thrown and this map cannot be deserialized. The same is true in other implementations.
+- **MPT_MAP**: A mapping, also called a dictionary or dict, similar to JSON's object type. Associates keys with values. Maps to `mp_map` objects in NVGT. NVGT dictionaries allow only strings as keys, and for API compatibility and ease of use this is preserved in this library's map object. Msgpack itself places no constraints on keys, including the existence of duplicate keys, but many libraries require these types be easily hashable and that there are no duplicates. This library will silently coerce integer, float, boolean, and nil values to string representations to allow loading such data if not in strict mode, and will always coerce bin types, but note that this adds the potential of coerced values ending up as duplicate keys, at which point the original value may be lost. Regardless of strict key mode, if duplicate keys exist in a map being deserialized, which value is present under that key is unspecified. If you attempt to deserialize a dictionary which stores array, map, or extension types as keys, an exception will be thrown and this map cannot be deserialized. The same is true in other implementations.
 - **MPT_EXT**: A msgpack-specific type, representing a tuple of an int8 indicating a specific extension type, and a bytestring representing the payload. Per the specification, extension types with a value less than 0 are strictly reserved for the msgpack specification itself to define, leaving the user with the available values 0-127. Each application may register their own extension types and deal with them as they desire, any of these are defined to be application-specific. Maps to `mp_ext` objects in NVGT.
 - **MPT_UNDETERMINED**: Type is not known yet. Should never actually occur, is used merely as a placeholder in internal bookkeeping. If it does occur anywhere, expect at best a thrown exception, at worst undefined behavior.
 
@@ -87,7 +87,7 @@ The functions provided here are convenience methods that allow you to avoid havi
 ## mp_dumps
 Serialize the given value object to a string and return it in one step.
 ```
-string mp_dumps(mp_value@ v, bool sort_map_keys = false, bool strict_map_keys=true, uint max_recursion = 100);
+string mp_dumps(const mp_value@ v, bool sort_map_keys = false, bool strict_map_keys=true, uint max_recursion = 100);
 ```
 
 ### Arguments
@@ -108,7 +108,7 @@ See the remarks of the encoder's constructor and `write_value` methods for the o
 ## mp_dumps_chain
 Serialize the given list of value objects to a msgpack stream and return the complete contents as a string.
 ```
-string mp_dumps_chain(mp_value@[]& v, bool sort_map_keys = false, bool strict_map_keys = true, uint max_recursion = 100);
+string mp_dumps_chain(const mp_value@[] &in v, bool sort_map_keys = false, bool strict_map_keys = true, uint max_recursion = 100);
 ```
 
 ### Arguments
@@ -222,27 +222,32 @@ If you wish to support serialization and deserialization of your own custom obje
 | `mp_value(float)` | Wraps the float primitive. |
 | `mp_value(double)` | Wraps the double primitive. | (1) |
 | `mp_value(string, bool is_bin = false)` | Wraps the string primitive. | (2) |
-| `mp_value(mp_value@[]&)` | Wraps an array of value types into the msgpack array type. | (3) |
-| `mp_value(mp_map&)` | Wraps a map object into the msgpack map type. | (3) |
-| `mp_value(mp_ext&)` | Wraps an ext object into the msgpack extension type. | (4) |
+| `mp_value(const mp_value@[] &in)` | Wraps an array of value types into the msgpack array type. | (3) |
+| `mp_value(const mp_map &in)` | Wraps a map object into the msgpack map type. | (3) |
+| `mp_value(const mp_ext &in)` | Wraps an ext object into the msgpack extension type. | (4) |
 | `mp_value(integer)` | Wraps any of the primitive integer types (u)int8/16/32/64. | (5) |
+| `mp_value(vector)` | Wraps the vector type as the library's msgpack extension type for vectors. | (6) |
+| `mp_value(timestamp)` | Wraps NVGT's native timestamp object as a msgpack timestamp. | (6) |
 
 #### Notes
 
 1. This may be wrapped as either the single-precision or double-precision format depending on the value passed in. If the double can safely be cast to a float with no loss of precision, it will be stored as one.
-2. Throws an exception if the string is longer than (2^32)-1 bytes, as that is the highest length that can be represented in msgpack. The function of the **is_bin** boolean is to decide whether it should be packed as msgpack's str or bin types. By default, all strings are packed as text, and should be valid UTF-8. If it should be treated as an opaque bytestring, pass true as the second argument.
+2. Throws an exception if the string is longer than (2^32)-1 bytes, as that is the highest length that can be represented in msgpack. The function of the **is_bin** boolean is to decide whether it should be packed as msgpack's str or bin types. By default, all strings are packed as text, and should be valid UTF-8. If it should be treated as an opaque bytestring, pass true as the second argument. Note that this constructor does not support implicit conversion of strings due to the second parameter, which is kept by design. To coerce a string to a value, call it explicitly.
 3. Throws an exception if the map or array has more than (2^32)-1 items. The passed in value should be a reference rather than a handle to avoid any passing of null. Passing of the reference in this case results in a shallow copy being made, so further modifications to the original object which was wrapped is not reflected in the value. If you retrieve a handle back to the stored map or array, however, modification is possible, and the format property will change to reflect any modifications to the size. It is best if you save value wrapping to as late as possible to avoid synchronization issues.
 4. Throws an exception if the ext object's data is longer than (2^32)-1 bytes.
-5. Any numeric values passed in will be coerced to the smallest type capable of representing that number before encoding, to take up the smallest number of bytes. In addition, all positive numbers will be coerced to unsigned types before this takes place, leaving negative numbers to use the signed encodings alone. As such, the format of the resulting value objects depends on the actual number rather than the type that was passed in.
+5. Any numeric values passed in will be coerced to the smallest type capable of representing that number before encoding, to take up the smallest number of bytes. In addition, all positive numbers will be coerced to unsigned types before this takes place, leaving negative numbers to use the signed encodings alone. As such, the format of the resulting value objects depends on the actual number rather than the type that was passed in. This does not apply to value given from decoders, which use the wire format directly.
+6. The 1.0.0 sanctioned way to perform this conversion was to explicitly pass through either `mp_ext` or `mp_timestamp`, but implicit conversion operations on the builtin types would still compile and produce silently wrong data if one is passed straight to a value. Vectors implicitly convert to strings of the form `(x, y, z)` and NVGT timestamps implicitly convert to an `int64` representing the number of microseconds. For this reason, these constructors were added in 1.1.0 to close that hole and correctly encode such slips. This has the effect of officially blessing direct conversions of vectors and NVGT timestamps to values. Symmetric getters and conversions from values directly are not defined.
 
 ### Methods
+All of these methods work on both regular and const **mp_value** references and handles.
+
 #### is_nil
 Returns true if this value represents nil, false otherwise.
 ```
-const bool is_nil();
+bool is_nil() const;
 ```
 ##### Remarks
-This method exists because nil has no proper value it could get to, and we do not allow null value handles in place of it.
+This method exists because nil has no proper value it could get to, and we do not allow null value handles in place of it. It is equivalent to `value.type == MPT_NIL`.
 
 #### get_*
 Type-specific get methods, the explicit way to get that type from a value.
@@ -270,7 +275,7 @@ The specified type if possible. If not possible, `MP_TYPE_MISMATCH_EXCEPTION` wi
 1. This get method is used for both the str and bin types, as the function of these methods is based on the NVGT types they return. The value's type property will determine whether this should be treated as a text or binary string.
 2. The **allow_int_source** parameter determines whether integer types will be coerced to floating point types (true) or whether attempting to do so will throw the type mismatch exception (false). Especially in the case of getting to **float**, loss of precision concerns apply!
 3. All of these methods will function so long as the value is of type **MPT_INT**, automatic coercion is internally performed. This means that bits are copied directly and truncated or sign-extended as needed. In particular, this means that you are allowed to get an unsigned type to a signed type and vice versa, which can have undesirable behavior if done wrong! It is safe to get a signed or unsigned type to a larger signed type, and it is always safe to get a smaller type to a larger type if they are both the same signedness. Doing anything else runs the risk of producing unexpected values as a result of two's complement. If you are uncertain exactly what type the value was stored as and thus what conversions are safe, check the value's format property, which tells you exactly what binary representation the value uses, or check the signed property to determine its signedness alone if you intend to use a 64-bit return type.
-4. Any mutation performed on the resulting handle will propagate back to the value object it came from, including if this object is stored inside some container. As mentioned above, this may cause the format property in particular to change.
+4. Any mutation performed on the resulting handle will propagate back to the value object it came from, including if this object is stored inside some container. As mentioned above, this may cause the format property in particular to change. Mutable handles are still returned even from a const value.
 
 ### Properties
 #### type
@@ -302,10 +307,12 @@ Different formats of the same type, however, such as **MPF_FLOAT32** and **MPF_F
 
 Value objects support implicit and explicit conversion to `bool`, `float`, `double`, `string`, (u)int8/16/32/64, `mp_value@[]`, `mp_map`, and `mp_ext`. They also support implicit and explicit casting to `mp_value@[]@`, `mp_map@`, and `mp_ext@`. In the case of casting to the wrong type, the cast will simply return null, standard for an invalid cast, rather than the type mismatch exception being thrown.
 
+Conversions to arrays or maps return a shallow copy of the contents, while casting (as get) returns a handle whose mutations will reach the value, see above. A `const mp_value` is only capable of casting to `const mp_value@[]@` (array itself is const) and `const mp_map@`, not the mutable versions. A mutable `mp_value` casts to mutable arrays and maps. Notably, this does not protect the owner of the value, as `get_map` and `get_array` always return mutable handles.
+
 In the case of implicit or explicit conversion to string, all but array, map, and ext are supported. The others will yield a string representation suitable for their format. String and bin will be represented as-is, Floating point types will be stringified from double, integers will be stringified from uint64 or int64 depending on their sign, booleans will be represented by the strings "true" or "false", and nil will be represented by the string "null". Attempting to convert an array, map or ext to string will throw the type mismatch exception.
 
 ## mp_ext
-An mp_ext object is used to represent msgpack extension types, which are a tuple of an 8-bit signed integer (the type code) and a byte string (the data payload).
+An mp_ext object is used to represent msgpack extension types, which are a tuple of an 8-bit signed integer (the type code) and a byte string (the data payload). This object is immutable.
 
 ### Constructor
 Construct an ext object with the given type code and data. Note that the msgpack spec itself reserves type codes -128..-1, so only 0..127 should be used for application-specific types.
@@ -332,11 +339,12 @@ Ext objects support equality comparison (`==`) which compares by type and data.
 An ext object with the type code **MP_EXT_TIMESTAMP** can be cast to an **mp_timestamp** object. Note that doing this may throw a "msgpack invalid timestamp" exception if the payload is not a valid msgpack timestamp.
 
 An ext object with the type code **MP_EXT_VECTOR** can be converted to a **vector** object defined by NVGT, using the explicit conversion of the form `vector(ext)`. When doing this, if the payload is not the correct length, the type mismatch exception will be thrown.
-A **vector** object can likewise be implicitly or explicitly converted to an ext object.  
+A **vector** object can likewise be implicitly or explicitly converted to an ext object.
+
 The serialization of vectors, which is a custom implementation by this library, is achieved by using the type code 86 (ASCII V), and a payload consisting of the three floats (in network byte order) written in the order x y z.
 
 ## mp_timestamp
-A timestamp representing seconds and nanoseconds since the unix epoch (1970-01-01T0:00+0:00) stored as the standard msgpack extension type -1, the constant **MP_EXT_TIMESTAMP**.
+A timestamp representing seconds and nanoseconds since the unix epoch (1970-01-01T0:00+0:00) stored as the standard msgpack extension type -1, the constant **MP_EXT_TIMESTAMP**. This object is immutable.
 
 Warning: Due to the fact that NVGT's timestamp precision is microseconds, round-tripping through NVGT timestamp objects is not lossless! The nanoseconds will be truncated to 0 and you will be left with microsecond precision.
 
@@ -344,16 +352,16 @@ Warning: Due to the fact that NVGT's timestamp precision is microseconds, round-
 
 | Signature | Purpose |
 | --- | --- |
-| `mp_timestamp(mp_ext &in);` | Construct an **mp_timestamp** object from an ext object of the correct type and format. If the passed in ext object is not the correct type, the type mismatch exception will be thrown. If the data is the wrong length or nanoseconds is out of range, an exception beginning with "msgpack invalid timestamp" will be thrown. This constructor is used for explicit conversions. |
+| `mp_timestamp(const mp_ext &in);` | Construct an **mp_timestamp** object from an ext object of the correct type and format. If the passed in ext object is not the correct type, the type mismatch exception will be thrown. If the data is the wrong length or nanoseconds is out of range, an exception beginning with "msgpack invalid timestamp" will be thrown. This constructor is used for explicit conversions. |
 | `mp_timestamp(int64 seconds, uint nanoseconds);` | Construct an **mp_timestamp** object holding the specified timestamp, expressed in seconds since the epoch and nanoseconds since that second. Throws an exception beginning with "msgpack invalid timestamp" if nanoseconds is greater than 999999999. |
 | `mp_timestamp(int64 microseconds);` | Construct an **mp_timestamp** object from the provided number of microseconds, which like the NVGT timestamp expresses the number of microseconds since the Unix epoch. |
-| `mp_timestamp(timestamp&);` | Construct an **mp_timestamp** object based on the provided NVGT timestamp object. |
+| `mp_timestamp(timestamp);` | Construct an **mp_timestamp** object based on the provided NVGT timestamp object. |
 
 ### Methods
 #### as_microseconds
 Expresses the time of this timestamp in microseconds since the epoch, compatible with NVGT's timestamp convention.
 ```
-const int64 as_microseconds();
+int64 as_microseconds() const;
 ```
 
 ### Properties
@@ -384,17 +392,17 @@ The map object attempts as best it can to mirror the dictionary API (including m
 ### Methods
 #### Dictionary Equivalents
 
-- `bool exists(string key);`
+- `bool exists(string key) const;`
 - `bool delete(string key);` and `void erase(string key);`
 - `void delete_all();` and `void clear();`
-- `uint get_size();` and `uint size();`
-- `bool is_empty();` and `bool empty();`
-- `string[]@ get_keys();`
-- `bool get(string key, ? &out val);`
+- `uint get_size() const;` and `uint size() const;`
+- `bool is_empty() const;` and `bool empty() const;`
+- `string[]@ get_keys() const;`
+- `bool get(string key, ? &out val) const;`
 - `void set(string key, ? val);`
 
 ##### Remarks
-The '?' argument type used in **get** and **set** is not truly capable of supporting any type of object, as dictionary is. Instead, it is constrained to the types of objects that value objects can hold. That is `bool`, `float`, `double`, `string`, `(u)int8/16/32/64`, `mp_value@[]`, `mp_map`, and `mp_ext`.  
+The '?' argument type used in **get** and **set** is not truly capable of supporting any type of object, as dictionary is. Instead, it is constrained to the types of objects that value objects can hold. That is `bool`, `float`, `double`, `string`, `(u)int8/16/32/64`, `mp_value@[]`, `mp_map`, and `mp_ext`. Additionally, set is capable of accepting the NVGT built-in `vector` and `timestamp` objects; see **mp_value** constructor notes for the reasoning.  
 Furthermore, when getting to the array, map and ext types, the type to store the result in MUST be a handle, and should be passed to the get function including the `@`. That is something like the following.
 ```
 // assume we have some map called m, containing another map under the key submap. Getting it must be done like this.
@@ -409,7 +417,7 @@ Finally, the automatic get methods here will not perform the same string coercio
 #### Direct Value Get
 Get the value type directly from a map, allowing you to do type checking and the like on it.
 ```
-mp_value@ get(string key);
+mp_value@ get(string key) const;
 ```
 
 ##### Arguments
@@ -425,7 +433,7 @@ If the value is nil, a nil value will be returned. The only case where null will
 #### Dictionary-style Direct Value Get
 Functions like the above method, returning a bare value type, but doing so in a way compatible with the dictionary's get convention.
 ```
-bool get(string key, mp_value@ &out outval);
+bool get(string key, mp_value@ &out outval) const;
 ```
 
 ##### Arguments
@@ -463,7 +471,7 @@ Null handles are automatically converted to nil values for storage, and this is 
 #### get_pairs
 Expresses the map as a 2d array of key/value pairs, with optional sorting.
 ```
-mp_value@[][]@ get_pairs(bool sort_keys = false);
+mp_value@[][]@ get_pairs(bool sort_keys = false) const;
 ```
 
 ##### Arguments
@@ -495,9 +503,9 @@ As with **set_pair**, a null value handle is automatically converted to the nil 
 Set methods with named types, rather than mere deduction based on their second argument.
 
 1. `void set_nil(string key);` (1)
-2. `void set_array(string key, mp_value@[] & v);` (2)
-3. `void set_map(string key, mp_map& v);` (2)
-4. `void set_ext(string key, mp_ext& v);` (2)
+2. `void set_array(string key, const mp_value@[]  &in v);` (2)
+3. `void set_map(string key, const mp_map &in v);` (2)
+4. `void set_ext(string key, const mp_ext &in v);` (2)
 5. `void set_string(string key, string v);` (3)
 6. `void set_bin(string key, string v);` (4)
 7. `void set_bool(string key, bool v);`
@@ -511,14 +519,17 @@ Set methods with named types, rather than mere deduction based on their second a
 15. `void set_int32(string key, int32 v);` or `void set_int(string key, int v);` (5)
 16. `void set_uint64(string key, uint64 v);` (5)
 17. `void set_int64(string key, int64 v);` (5)
+18. `void set_vector(string key, vector v);` (6)
+19. `void set_timestamp(string key, timestamp v);` (6)
 
 ##### Notes
 
 1. Only set method that takes no value argument, as it simply maps that key to a nil value. Equivalent to `mp_map.set(key, null);` which itself is equivalent to `mp_map.set(key, @mp_value());`. Provided to be more explicit and easier to read.
-2. As with value constructors, required to be a reference so you cannot pass null. Tracking mutations is not guaranteed.
+2. As with value constructors, required to be a reference so you cannot pass null. A shallow copy is made here; subsequent mutation of the passed value is not tracked.
 3. Stores value as the text (str) type.
 4. Stores value as the binary (bin) type. Equivalent to `mp_map.set(key, @mp_value(v, true));`. Provided to be more explicit and easier to read.
 5. Unlike the overloaded set method, which will take your variable type as-is and convert based on that, these methods will coerce your variable to the type of the argument and work based on that. The same size and sign conversions apply.
+6. As with value constructors, automatically wraps the input in the corresponding extension types.
 
 ##### Remarks
 These methods are for setting types explicitly rather than using the automatic conversion presented by the regular overloaded set method, and without requiring you to use the bare value methods. That conversion is done internally. They are provided for convenience, and internally map to calling the above set method with a string key and bare value created from the v argument.
@@ -526,7 +537,7 @@ These methods are for setting types explicitly rather than using the automatic c
 #### has_key
 Checks if the map contains the given key, with a stronger equality guarantee on the key.
 ```
-bool has_key(mp_value@ key);
+bool has_key(const mp_value@ key) const;
 ```
 
 ##### Arguments
@@ -621,7 +632,7 @@ If automatic compaction is enabled and the decoder is not in fixed-length mode, 
 #### get_state
 Returns the current state of the decoder.
 ```
-const mp_decoder_state get_state();
+mp_decoder_state get_state() const;
 ```
 
 ##### Returns
@@ -673,7 +684,7 @@ This convenience method goes as far as it can through each possible state and co
 #### read_format
 Read the format byte, serving as a header for each value, from the msgpack stream, and prepare logic based on it.
 ```
-mp_decoder_state read_format(int &out outformat = void);
+mp_decoder_state read_format(mp_format &out outformat = void);
 ```
 
 ##### Arguments
@@ -759,8 +770,8 @@ The buffer can only be compacted if the decoder is not in fixed-length mode and 
 ### Properties
 Two properties exist to monitor the state of the buffer, useful for compaction.
 
-- `uint64 bytes_consumed`: The number of bytes in the decoder's buffer that have been fully consumed by calls to the `read_*` methods.
-- `uint64 bytes_buffered`: The total number of bytes in the decoder's buffer.
+- `const uint64 bytes_consumed`: The number of bytes in the decoder's buffer that have been fully consumed by calls to the `read_*` methods.
+- `const uint64 bytes_buffered`: The total number of bytes in the decoder's buffer.
 
 ## mp_encoder
 An mp_encoder takes input values, in the form of mp_value objects, and serializes them into a msgpack stream.  
@@ -795,7 +806,7 @@ The maximum recursion level, strict key mode,  auto-compact threshold, and rollb
 #### write_value
 Serializes a bare value.
 ```
-void write_value(mp_value@ v, bool sort_map_keys = false);
+void write_value(const mp_value@ v, bool sort_map_keys = false);
 ```
 
 ##### Arguments
@@ -820,12 +831,12 @@ If **MP_OOM_EXCEPTION** is thrown from this function, no rollback is attempted, 
 #### write
 Serialize a value to the stream, automatically guessing what type to serialize.
 ```
-void write(? v);
+void write(const ? &in v);
 ```
 
 ##### Arguments
 
-- `? v`: An argument of type `bool`, `float`, `double`, `string`, `(u)int8/16/32/64`, `mp_value@[]`, `mp_map`, or `mp_ext`. This is the value to be serialized.
+- `const ? &in v`: An argument of type `bool`, `float`, `double`, `string`, `(u)int8/16/32/64`, `mp_value@[]`, `mp_map`, `mp_ext`, `vector`, or `timestamp`. This is the value to be serialized.
 
 ##### Remarks
 This method guesses the type via a full set of overloads, just as `mp_map.set` does, and internally calls `write_value(@value(v))`.
@@ -834,9 +845,9 @@ This method guesses the type via a full set of overloads, just as `mp_map.set` d
 Write methods with named types, rather than mere deduction based on their argument.
 
 1. `void write_nil();` (1)
-2. `void write_array(mp_value@[]& v);` (2)
-3. `void write_map(mp_map& v);` (2)
-4. `void write_ext(mp_ext& v);` (2)
+2. `void write_array(const mp_value@[] &in v);` (2)
+3. `void write_map(const mp_map &in v);` (2)
+4. `void write_ext(const mp_ext &in v);` (2)
 5. `void write_string(string v);` (3)
 6. `void write_bin(string v);` (4)
 7. `void write_bool(bool v);`
@@ -850,6 +861,8 @@ Write methods with named types, rather than mere deduction based on their argume
 15. `void write_int32(int32 v);` or `void write_int(int v);` (5)
 16. `void write_uint64(uint64 v);` (5)
 17. `void write_int64(int64 v);` (5)
+18. `void write_vector(vector v);` (6)
+19. `void write_timestamp(timestamp v);` (6)
 
 ##### Notes
 
@@ -858,6 +871,7 @@ Write methods with named types, rather than mere deduction based on their argume
 3. Stores value as the text (str) type.
 4. Stores value as the binary (bin) type. Equivalent to `write_value(mp_value(v, true));`. Provided to be more explicit and easier to read.
 5. Unlike the overloaded write method, which will take your variable type as-is and convert based on that, these methods will coerce your variable to the type of the argument and work based on that. The same size and sign conversions apply.
+6. As with value constructors, automatically wraps the input in the corresponding extension types.
 
 ##### Remarks
 These methods are for writing types explicitly rather than using the automatic conversion presented by the regular overloaded write method, and without requiring you to use the bare value method. As with the overloaded write method, they internally map to calling `write_value(@value(v))`.
@@ -923,22 +937,22 @@ In addition to read, these methods are defined which map directly to identical c
 #### Stream Properties
 The following properties are defined which map directly to the underlying stream of an encoder.
 
-- `uint64 available`
-- `bool good`
-- `bool bad`
-- `bool fail`
-- `int64 rpos`
-- `int64 wpos`
+- `const uint64 available`
+- `const bool good`
+- `const bool bad`
+- `const bool fail`
+- `const int64 rpos`
+- `const int64 wpos`
 
 #### Other Properties
 
-a `bool eof` property is also defined, but is semantically different than that of a datastream. A datastream only sets eof when you attempt to read past the end; it does not set it for reading directly up to the end. The `read()` and `flush()` functions clamp lengths to avoid reading past the end, so these never put the underlying stream in an eof state.  
+a `const bool eof` property is also defined, but is semantically different than that of a datastream. A datastream only sets eof when you attempt to read past the end; it does not set it for reading directly up to the end. The `read()` and `flush()` functions clamp lengths to avoid reading past the end, so these never put the underlying stream in an eof state.  
 Instead, the `eof` property here is a shorthand for `available == 0`, i.e. all readable data has been exhausted.
 
 Two properties exist to monitor the state of the buffer, useful for compaction.
 
-- `uint64 bytes_consumed`: The number of bytes in the encoder's buffer that have been fully consumed by calls to `read()`. This is very similar to `rpos` except it returns 0 where `rpos` might return -1.
-- `uint64 bytes_buffered`: The total number of bytes in the encoder's buffer. This is equivalent to `bytes_consumed + available`.
+- `const uint64 bytes_consumed`: The number of bytes in the encoder's buffer that have been fully consumed by calls to `read()`. This is very similar to `rpos` except it returns 0 where `rpos` might return -1.
+- `const uint64 bytes_buffered`: The total number of bytes in the encoder's buffer. This is equivalent to `bytes_consumed + available`.
 
 # Debug Mode
 The debug branch provides a debug copy of the library, which includes many internal traces writing to a file called "msgpack.log". This debug mode is designed for testing and development of the msgpack library itself, in order to test correctness, and should not be used for production code. It should not even be used while testing your own code which makes use of the msgpack library, unless you believe you've found a bug in the library's behavior.

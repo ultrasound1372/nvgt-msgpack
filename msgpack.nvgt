@@ -18,7 +18,7 @@
  *  3. This notice may not be removed or altered from any source distribution.
 */
 
-const string MP_VERSION = "1.1.0";
+const string MP_VERSION = "1.1.0-alpha.1";
 
 /* type enumeration
  * the generic type of each value, also called a format family
