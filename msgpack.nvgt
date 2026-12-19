@@ -1874,6 +1874,7 @@ class mp_decoder {
 	}
 
 	mp_decoder_state read_format(mp_format& out outformat = void) {
+		outformat = MPF_UNDETERMINED;
 		if (state == MPDS_END_DATA) return state;
 		else if (state != MPDS_READY) return MPDS_INVALID_OPERATION; // invalid operation order!
 		if (stream.available < 1) {
