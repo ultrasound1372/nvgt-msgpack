@@ -512,8 +512,25 @@ mp_value@[][]@ get_pairs(bool sort_keys = false) const;
 `mp_value@[][]@`: A handle to a 2d array, with each subarray containing two items, the key and the value.
 
 ##### Remarks
-The key sorting provided here is useful for equality checking and checksums, as dictionaries, and thus maps, are inherently unordered. As it sorts the string representations of keys, there is no guarantee that it will sort the same as some other implementation or language's sorting, which may handle non-string types differently. Modifying this array will not result in any modifications to the map it came from, the handle type is merely intended to avoid extra copying.  
-This method is primarily used by equality checking and the encoder, but is documented here as it may be useful to users as well.
+The key sorting provided here is useful for equality checking and checksums, as dictionaries, and thus maps, are inherently unordered. As it sorts the string representations of keys, there is no guarantee that it will sort the same as some other implementation or language's sorting, which may handle non-string types differently. Modifying this array will not result in any modifications to the map it came from, the handle type is merely intended to avoid extra copying.
+
+This method is useful for viewing the map's full contents without a get loop, while keeping keys and values obviously together. It was previously used by the library itself but was superseded internally by `get_pairs_flat()` in 1.1.0 for performance reasons.
+
+#### get_pairs_flat
+Expresses the map as a flat array of key/value pairs, with elements being in the order (key, value), and optional sorting.
+```
+mp_value@[]@ get_pairs_flat(bool sort_keys = false) const;
+```
+
+##### Arguments
+
+- `bool sort_keys`: Whether the keys should have their coerced strings sorted lexicographically. Defaults to false, which returns them in whatever order the underlying dictionary chooses.
+
+##### Returns
+`mp_value@[]@`: A handle to an array representing the map, which is twice the map's size and stores elements in the order (key, value).
+
+##### Remarks
+This method (introduced in 1.1.0) is a faster alternative to `get_pairs()`, and is used by equality checking and the encoder. See that method's remarks for information on key sorting behavior.
 
 #### set (with only bare value)
 The opposite of the above direct value get functions, uses a string key but lets you set a bare value object as the value.

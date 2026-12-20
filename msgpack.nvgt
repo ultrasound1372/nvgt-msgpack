@@ -1271,6 +1271,23 @@ class mp_map {
 		return ret;
 	}
 
+	// like get_pairs but returns a single flat array, which is closer to how msgpack itself represents a map and results in less allocation
+	// even indices are keys, odd indices are values
+	mp_value@[]@ get_pairs_flat(bool sort_keys = false) const {
+		mp_value@[] ret;
+		string[]@ keys = idict.get_keys();
+		if (sort_keys) keys.sort_ascending();
+		ret.reserve(keys.length() * 2);
+		for (uint i = 0; i < keys.length(); i++) {
+			mp_value@ k = null, v = null;
+			kdict.get(keys[i], @k);
+			idict.get(keys[i], @v);
+			ret.insert_last(k);
+			ret.insert_last(v);
+		}
+		return ret;
+	}
+
 	// check for exact key match, not merely string coersion match
 	// if this returns true, then get(string(key)) should return the value you expect
 	bool has_key(const mp_value@ key) const {
@@ -1627,9 +1644,9 @@ class mp_map {
 				if (thiskeys == otherkeys) {
 					// we finally have to compare value by value
 					// this includes the value types for the keys as well!
-					// as such, leverage get_pairs, which supports key sorting for this reason
-					mp_value@[][] @ thispairs = this.get_pairs(true);
-					mp_value@[][] @ otherpairs = other.get_pairs(true);
+					// as such, leverage get_pairs_flat, which supports key sorting for this reason
+					mp_value@[]@ thispairs = this.get_pairs_flat(true);
+					mp_value@[]@ otherpairs = other.get_pairs_flat(true);
 					return thispairs == otherpairs; // arrays support equality based on the fact that the value type itself does
 				}
 			}
@@ -2623,17 +2640,17 @@ class mp_encoder {
 	protected void encode_map(const mp_map &in v, bool sort_map_keys, uint recursion_level) {
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
-		mp_value@[][] @ p = v.get_pairs(sort_map_keys);
+		mp_value@[]@ p = v.get_pairs_flat(sort_map_keys);
 		const uint len = p.length();
-		this.encode_container_header(MPT_MAP, len);
+		this.encode_container_header(MPT_MAP, len / 2);
 		// if we got here, format byte and count have been written, now write pairs
-		for (uint i = 0; i < len; i++) {
+		for (uint i = 0; i < len; i += 2) {
 			// check for type constraints
-			int keytype = p[i][0].type;
+			int keytype = p[i].type;
 			if (keytype >= MPT_ARRAY || (strict_map_keys && !(keytype == MPT_STRING || keytype == MPT_BIN)))
 				throw(MP_INVALID_KEY_TYPE_EXCEPTION);
-			this.encode_value(p[i][0], sort_map_keys, recursion_level); // key
-			this.encode_value(p[i][1], sort_map_keys, recursion_level); // value
+			this.encode_value(p[i], sort_map_keys, recursion_level); // key
+			this.encode_value(p[i + 1], sort_map_keys, recursion_level); // value
 		}
 	}
 
