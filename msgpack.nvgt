@@ -746,18 +746,7 @@ class mp_value {
 
 	// aside from the direct route, two specifically defined constructors (vector and timestamp) below must store ext types
 	private void store_ext(const mp_ext &in v) {
-		if (v.data.length() >= 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
-		mp_format format = MPF_UNDETERMINED;
-		uint len = v.data.length();
-		if (len == 1) format = MPF_FIXEXT1;
-		else if (len == 2) format = MPF_FIXEXT2;
-		else if (len == 4) format = MPF_FIXEXT4;
-		else if (len == 8) format = MPF_FIXEXT8;
-		else if (len == 16) format = MPF_FIXEXT16;
-		else if (len <= 0xFF) format = MPF_EXT8;
-		else if (len <= 0xFFFF) format = MPF_EXT16;
-		else format = MPF_EXT32;
-		this.init(MPT_EXT, format, any(v));
+		this.init(MPT_EXT, v.format, any(v));
 	}
 
 	// the rest of the logic can take place in constructors, as it wouldn't otherwise be duplicated
@@ -949,6 +938,23 @@ class mp_ext {
 	}
 	const int8 type {
 		get const { return this.itype; }
+	}
+
+	// returns the minimal format needed to store this payload. Used directly for constructed values, may differ from the format of decoded values if they use overlong encodings
+	const mp_format format {
+		get const {
+			mp_format format = MPF_UNDETERMINED;
+			uint len = idata.length();
+			if (len == 1) format = MPF_FIXEXT1;
+			else if (len == 2) format = MPF_FIXEXT2;
+			else if (len == 4) format = MPF_FIXEXT4;
+			else if (len == 8) format = MPF_FIXEXT8;
+			else if (len == 16) format = MPF_FIXEXT16;
+			else if (len <= 0xFF) format = MPF_EXT8;
+			else if (len <= 0xFFFF) format = MPF_EXT16;
+			else format = MPF_EXT32;
+			return format;
+		}
 	}
 
 	mp_ext(int8 type, const string &in data) {
@@ -2458,32 +2464,30 @@ class mp_encoder {
 	}
 
 	// MPT_EXT
-	protected void encode_ext(const mp_value@ v) {
-		assert(v.type == MPT_EXT, "non-ext type passed to encoder::encode_ext");
-		mp_ext@ e = v.get_ext();
-		const string data = e.data;
-		switch (v.format) {
+	protected void encode_ext(const mp_ext &in v, mp_format format) {
+		const string data = v.data;
+		switch (format) {
 			// constant widths
 			case MPF_FIXEXT1:
 			case MPF_FIXEXT2:
 			case MPF_FIXEXT4:
 			case MPF_FIXEXT8:
 			case MPF_FIXEXT16:
-				stream.write_uint8(v.format); // just format, no count
+				stream.write_uint8(format); // just format, no count
 				break;
 			// non-constant widths
 			case MPF_EXT8:
 			case MPF_EXT16:
 			case MPF_EXT32:
-				stream.write_uint8(v.format);
-				this.encode_count(mp__infomap[v.format][MPI_COUNT], data.length()); // length of string in the proper number of bytes
+				stream.write_uint8(format);
+				this.encode_count(mp__infomap[format][MPI_COUNT], data.length()); // length of string in the proper number of bytes
 				break;
 			default:
 				throw("msgpack invalid format for ext");
 				return;
 		}
 		// if we got here, format and possibly length have been written, we now do the steps that are common to all ext formats
-		stream.write_int8(e.type);
+		stream.write_int8(v.type);
 		stream.write(data);
 	}
 
@@ -2516,7 +2520,9 @@ class mp_encoder {
 		}
 	}
 
-	// meant to be called by outside code via the write_value method if they have direct value handles, and also recursively by map and array code
+	// central mp_value encoder with type dispatch
+	// called by the encode_root method and also recursively by map and array code
+	// not used for top-level array, map or ext, due to encode_root routing around value wrapping to avoid a copy
 	protected void encode_value(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
 		if (v is null) this.encode_literal(mp_value()); // replace the null handle with the nil value, not equivalent!
 		else {
@@ -2536,7 +2542,7 @@ class mp_encoder {
 					this.encode_string(v);
 					break;
 				case MPT_EXT:
-					this.encode_ext(v);
+					this.encode_ext(v.get_ext(), v.format);
 					break;
 				case MPT_ARRAY:
 					this.encode_array(v.get_array(), sort_map_keys, recursion_level + 1);
@@ -2551,8 +2557,9 @@ class mp_encoder {
 		}
 	}
 
-	// top-level encode, handling rollback as well as direct references to arrays and maps, to avoid internal copies
-	private void encode_root(const mp_value@ v, const mp_value@[]@ a, const mp_map@ m, bool sort_map_keys) {
+	// top-level encode, handling rollback as well as direct references to arrays, maps and exts, to avoid internal copies
+	// delegates to encode_value for all other types
+	private void encode_root(const mp_value@ v, const mp_value@[]@ a, const mp_map@ m, const mp_ext@ e, bool sort_map_keys) {
 		// stored positions should rollback be needed
 		uint64 read_before = bytes_consumed; // wrap possible -1 from EOF
 		uint64 unread_before = stream.available;
@@ -2562,7 +2569,9 @@ class mp_encoder {
 		}
 		try {
 			try {
-				if (m !is null)
+				if (e !is null)
+					encode_ext(e, e.format);
+				else if (m !is null)
 					encode_map(m, sort_map_keys, 1);
 				else if (a !is null)
 					encode_array(a, sort_map_keys, 1);
@@ -2594,7 +2603,7 @@ class mp_encoder {
 
 	// public-facing method for writing a generic value, delegates to encode_root to handle rollback and avoid fudging recursion level
 	void write_value(const mp_value@ v, bool sort_map_keys = false) {
-		this.encode_root(v, null, null, sort_map_keys);
+		this.encode_root(v, null, null, null, sort_map_keys);
 	}
 
 	// for compaction
@@ -2729,15 +2738,15 @@ class mp_encoder {
 	}
 
 	void write_array(const mp_value@[] &in v, bool sort_map_keys = false) {
-		this.encode_root(null, v, null, sort_map_keys);
+		this.encode_root(null, v, null, null, sort_map_keys);
 	}
 
 	void write_map(const mp_map &in v, bool sort_map_keys = false) {
-		this.encode_root(null, null, v, sort_map_keys);
+		this.encode_root(null, null, v, null, sort_map_keys);
 	}
 
 	void write_ext(const mp_ext &in v) {
-		this.write_value(@mp_value(v));
+		this.encode_root(null, null, null, v, false);
 	}
 
 	void write_ext(int8 ext_type, const string &in ext_data) {
@@ -2819,7 +2828,7 @@ class mp_encoder {
 	}
 
 	void write(const mp_ext &in v) {
-		this.write_value(@mp_value(v));
+		this.write_ext(v);
 	}
 
 	void write(uint8 v) {
