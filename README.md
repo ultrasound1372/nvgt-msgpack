@@ -66,7 +66,7 @@ All exceptions thrown by this library start with the string "msgpack " to help a
 - `MP_TYPE_MISMATCH_EXCEPTION`: Thrown when an attempted type conversion is impossible.
 - `MP_INVALID_KEY_TYPE_EXCEPTION`: Thrown when an unsupported key type is encountered when encoding or decoding a map. Whether a given type is supported depends on the setting of strict key mode.
 - `MP_RECURSION_LIMIT_EXCEPTION`: Thrown when the maximum recursion depth is exceeded when encoding or decoding.
-- `MP_LARGE_VALUE_EXCEPTION`: Thrown when attempting to encode a value that exceeds the representable bounds in msgpack. This happens when the length of a string or ext data, the number of values in an array, or the number of pairs in a map exceeds (2^32)-1. Also thrown when a decoded value is too large to be represented by NVGT, in particular arrays.
+- `MP_LARGE_VALUE_EXCEPTION`: Thrown when a decoded value is too large to be represented by NVGT, in particular arrays.
 - `MP_OOM_EXCEPTION`: Thrown when the program runs out of memory while decoding or encoding. It is possible for a bare "Out of memory" exception to come from other paths, such as very large strings which are not in a container. Some equivalent of a bad allocation exception may also be thrown in these cases. The msgpack one is "msgpack out of memory".
 - `MP_LARGE_BUFFER_EXCEPTION`: Thrown when a call would potentially require materializing a string that is 4 GiB or larger from a buffer. NVGT can only represent strings up to 4 GiB.
 
