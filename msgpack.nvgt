@@ -787,7 +787,6 @@ class mp_value {
 	// store strings as either text or bin, depending on the value of is_bin
 	mp_value(const string &in v, bool is_bin = false) {
 		mp__dbgout((is_bin ? "bin" : "string") + " value constructor, string is length " + v.length());
-		if (v.length() > 0xFFFFFFFF) throw(MP_LARGE_VALUE_EXCEPTION);
 		mp_format format = MPF_UNDETERMINED;
 		uint len = v.length();
 		if (!is_bin) {
