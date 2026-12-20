@@ -18,7 +18,7 @@
  *  3. This notice may not be removed or altered from any source distribution.
 */
 
-const string MP_VERSION = "1.1.0-alpha.2";
+const string MP_VERSION = "1.1.0-alpha.3";
 
 /* type enumeration
  * the generic type of each value, also called a format family
@@ -226,7 +226,7 @@ mp_format mp__container_format(uint length, mp_format mpf_fix, mp_format mpf_16,
 }
 
 // class for all values read from the stream, to be stored in maps and arrays
-class mp_value {
+final class mp_value {
 	const mp_type type {
 		get const { return this.itype; }
 	}
@@ -290,6 +290,8 @@ class mp_value {
 	private mp_format iformat;
 	private any@ content;
 
+	// internal constructor used by the decoder to attempt to preserve value fidelity. Do not call directly.
+	// Only public because we don't have friend classes.
 	mp_value(mp_type type, mp_format format, any@ content) {
 		this.init(type, format, content);
 	}
@@ -928,7 +930,7 @@ class mp_value {
 // msgpack extension type
 const int8 MP_EXT_TIMESTAMP = -1; // the specification extension type code for timestamp
 const int8 MP_EXT_VECTOR = 86; // convenience serialization of vector using the ASCII code for 'V'.
-class mp_ext {
+final class mp_ext {
 	private string idata;
 	private int8 itype;
 
@@ -1007,7 +1009,7 @@ class mp_ext {
 
 // timestamp, stored as ext type -1
 // warning: Due to the fact that NVGT's timestamp precision is microseconds, round-tripping through timestamp objects is not lossless! The nanoseconds will be truncated to 0 and you will be left with microsecond precision.
-class mp_timestamp {
+final class mp_timestamp {
 	private int64 secs; // seconds since unix epoch
 	private uint nsecs; // nanoseconds on top of this number of seconds, 0..999999999
 
@@ -1158,7 +1160,7 @@ class mp_timestamp {
 // map class, storing value objects for all values
 // we can't let you use a bare dictionary because you could add non-value types, and then the serializer couldn't cope due to type erasure.
 // this means, of course, that all keys must be strings, not even integers.
-class mp_map {
+final class mp_map {
 	private dictionary idict; // the underlying dictionary, lets us keep hash-table lookup speeds, although voids ordering and the ability to handle duplicates
 	// it's advised that maps don't require those anyway, because we aren't the only impl to do such a thing
 	private dictionary kdict; // maps key strings to their original value types, so as to not break re-serialization
@@ -1638,23 +1640,23 @@ enum mp_decoder_state {
 	MPDS_READ, // an item has been read, you must pop it off or discard it to continue
 }
 // msgpack decoder, reading values from a datastream
-class mp_decoder {
-	protected datastream@ stream;
+final class mp_decoder {
+	private datastream@ stream;
 	// these values are to be used when calling functions operating incrementally on an incoming stream
 	// they keep track of internal data between calls
-	protected mp_type cur_type = MPT_UNDETERMINED;
-	protected mp_format cur_format = MPF_UNDETERMINED;
-	protected mp_count_type cur_count_type = MPCT_UNDETERMINED;
-	protected mp_count cur_count = MPC_UNDETERMINED;
-	protected uint cur_count_argument = 0;
-	protected int8 cur_ext_type = 0;
-	protected bool cur_skip_content = false;
-	protected bool fixed_length = false; // hint to the decoder to control some state when you know push won't be used
-	protected mp_decoder_state state = MPDS_READY, prev_state = MPDS_MORE_DATA; // prev_state is for when you run out of bytes and then add some more
-	protected mp_value@ cur_value = null;
-	protected mp_decoder@ sub_decoder = null; // reference to the decoder contained by this one
-	protected uint max_recursion = 100, auto_compact_threshold = 0;
-	protected bool strict_map_keys = false; // enforce an even stricter constraint on map keys, they must be str or bin.
+	private mp_type cur_type = MPT_UNDETERMINED;
+	private mp_format cur_format = MPF_UNDETERMINED;
+	private mp_count_type cur_count_type = MPCT_UNDETERMINED;
+	private mp_count cur_count = MPC_UNDETERMINED;
+	private uint cur_count_argument = 0;
+	private int8 cur_ext_type = 0;
+	private bool cur_skip_content = false;
+	private bool fixed_length = false; // hint to the decoder to control some state when you know push won't be used
+	private mp_decoder_state state = MPDS_READY, prev_state = MPDS_MORE_DATA; // prev_state is for when you run out of bytes and then add some more
+	private mp_value@ cur_value = null;
+	private mp_decoder@ sub_decoder = null; // reference to the decoder contained by this one
+	private uint max_recursion = 100, auto_compact_threshold = 0;
+	private bool strict_map_keys = false; // enforce an even stricter constraint on map keys, they must be str or bin.
 
 	mp_decoder(const string &in initial = "", bool fixed_length = false, bool strict_map_keys = true, uint max_recursion = 100, uint auto_compact_threshold = 0) {
 		this.recursion_level = 0;
@@ -1670,7 +1672,8 @@ class mp_decoder {
 	}
 
 	// this constructor is to be called for sub-decoders, passing some values so stream is synchronized
-	mp_decoder(datastream@ stream, uint items_to_read, bool is_map, uint max_recursion, uint recursion_level, bool strict_map_keys) {
+	// an instance of a class can call private members on another instance, so this is properly sealed
+	private mp_decoder(datastream@ stream, uint items_to_read, bool is_map, uint max_recursion, uint recursion_level, bool strict_map_keys) {
 		this.recursion_level = recursion_level;
 		this.max_recursion = max_recursion;
 		this.strict_map_keys = strict_map_keys;
@@ -1706,7 +1709,7 @@ class mp_decoder {
 	}
 
 	// reset all state, start decoding fresh
-	// if you use one decoder to handle many separate streams, it's useful to call this between each instance, otherwise the internal stream will buffer all data fed previously!
+	// if you use one decoder to handle many separate streams, it's useful to call this between each instance, otherwise the internal stream may buffer all data fed previously! See also compact.
 	void reset(const string &in initial = "", bool fixed_length = false) {
 		if (sub_decoder !is null) {
 			sub_decoder.reset(); // recursively reset, we can knock off an entire chain from the top this way
@@ -1756,13 +1759,13 @@ class mp_decoder {
 	}
 
 	// automatically compact during churn if a threshold was specified
-	protected void auto_compact() {
+	private void auto_compact() {
 		uint64 consumed = bytes_consumed;
 		if (consumed >= auto_compact_threshold && consumed >= stream.available) compact(); // allows just up to twice threshold bytes to be in the buffer, to avoid eagerly compacting the instant it's crossed.
 	}
 
 	// helper to reseed the buffer based on the global release threshold
-	protected void reseed(uint64 discarded, const string &in seed) {
+	private void reseed(uint64 discarded, const string &in seed) {
 		if (discarded >= mp_buffer_release_threshold && discarded > seed.length()) {
 			stream.open(seed, "", STREAM_BYTE_ORDER_NETWORK); // open internally closes first if already open. Old allocation is freed
 		} else
@@ -1783,7 +1786,7 @@ class mp_decoder {
 		return s;
 	}
 
-	bool check_more_data_resolved() {
+	private bool check_more_data_resolved() {
 		if (state == MPDS_MORE_DATA) { // you've given it more bytes, is it enough to continue?
 			bool useprevstate = false;
 			if (sub_decoder !is null)
@@ -1833,19 +1836,19 @@ class mp_decoder {
 		return this.state;
 	}
 
-	protected void set_state(mp_decoder_state state) {
+	private void set_state(mp_decoder_state state) {
 		prev_state = this.state;
 		this.state = state;
 	}
 
-	protected void set_currents(mp_format format, mp_type type, mp_count_type count_type, mp_count count) {
+	private void set_currents(mp_format format, mp_type type, mp_count_type count_type, mp_count count) {
 		cur_format = format;
 		cur_type = type;
 		cur_count_type = count_type;
 		cur_count = count;
 	}
 
-	protected void reset_currents() {
+	private void reset_currents() {
 		set_currents(MPF_UNDETERMINED, MPT_UNDETERMINED, MPCT_UNDETERMINED, MPC_UNDETERMINED);
 		cur_count_argument = 0;
 		cur_ext_type = 0;
@@ -2179,17 +2182,17 @@ class mp_decoder {
 		return ts;
 	}
 
-	// internal values and methods used for the recursive decoders, not meant to be called on the main one
-	protected bool nested = false; // to be set to true on sub-decoders
-	protected bool is_map = false; // if nested, this indicates if we're reading an array or map
-	protected uint items_to_read = 0; // if nested, this controls the count of items we need to read before we can terminate
-	protected mp_value@[]@ cur_array = null;
-	protected mp_map@ cur_map = null;
-	protected mp_value@ cur_key = null; // current key to put in the map
-	protected bool is_map_value = false; // if nested and is map, false for key and true for value
-	protected uint recursion_level = 0; // current recursion level
+	// internal values and methods used for the recursive decoders, not meant to be used on the main one
+	private bool nested = false; // to be set to true on sub-decoders
+	private bool is_map = false; // if nested, this indicates if we're reading an array or map
+	private uint items_to_read = 0; // if nested, this controls the count of items we need to read before we can terminate
+	private mp_value@[]@ cur_array = null;
+	private mp_map@ cur_map = null;
+	private mp_value@ cur_key = null; // current key to put in the map
+	private bool is_map_value = false; // if nested and is map, false for key and true for value
+	private uint recursion_level = 0; // current recursion level
 
-	mp_value@[]@ get_array() {
+	private mp_value@[]@ get_array() {
 		if (nested && !is_map) {
 			if (state == MPDS_READ) return cur_array;
 			else return null;
@@ -2198,7 +2201,7 @@ class mp_decoder {
 		return null;
 	}
 
-	mp_map@ get_map() {
+	private mp_map@ get_map() {
 		if (nested && is_map) {
 			if (state == MPDS_READ) return cur_map;
 			else return null;
@@ -2210,7 +2213,7 @@ class mp_decoder {
 	// this will be called by the parent decoder, and is expected to consume as much data as possible
 	// if it gets all the data it needs, it will return MPDS_READ, and get_array or get_map should be called to get the result
 	// else it will return one of the other states, which will bubble out, and calls will come back down.
-	mp_decoder_state subdecoder_iterate_read() {
+	private mp_decoder_state subdecoder_iterate_read() {
 		if (nested) {
 			if (is_map) {
 				while (items_to_read > 0) {
@@ -2304,14 +2307,13 @@ class mp_decoder {
 		throw("msgpack improper call, not a subdecoder");
 		return MPDS_INVALID_OPERATION;
 	} // subdecoder_iterate_read
-
 }
 
 // msgpack encoder, writing values to a datastream
-class mp_encoder {
-	protected datastream@ stream;
-	protected uint max_recursion = 100, auto_compact_threshold = 0;
-	protected bool strict_map_keys = false, leave_partial = false;
+final class mp_encoder {
+	private datastream@ stream;
+	private uint max_recursion = 100, auto_compact_threshold = 0;
+	private bool strict_map_keys = false, leave_partial = false;
 
 	mp_encoder(bool strict_map_keys = true, uint max_recursion = 100, uint auto_compact_threshold = 0, bool leave_partial = false) {
 		this.max_recursion = max_recursion;
@@ -2331,7 +2333,7 @@ class mp_encoder {
 	// count_width is the value mapped to infomap[format][MPI_COUNT], and determines how many bytes the count should be when written and if it is constant
 	// no constant count should get passed to this function, as it would be indicated in the start byte
 	// unlike the decoder, we will not use this function to handle writing the various kinds of integers and floats
-	protected void encode_count(int count_width, uint count_value) {
+	private void encode_count(int count_width, uint count_value) {
 		assert(count_width < MPC_SUBFIELD, "Constant/subfield count was passed to encoder::encode_count");
 		switch (count_width) {
 			case MPC_8BIT:
@@ -2370,7 +2372,7 @@ class mp_encoder {
 
 	// match on type, then pass to the following functions to handle format particularities, and writing their format bytes
 	// MPT_BOOLEAN and MPT_NIL
-	protected void encode_literal(const mp_value@ v) {
+	private void encode_literal(const mp_value@ v) {
 		assert(v.type == MPT_BOOLEAN || v.type == MPT_NIL, "non-literal value was passed to encoder::encode_literal");
 		switch (v.format) {
 			case MPF_NIL:
@@ -2385,7 +2387,7 @@ class mp_encoder {
 	}
 
 	// MPT_FLOAT
-	protected void encode_float(const mp_value@ v) {
+	private void encode_float(const mp_value@ v) {
 		assert(v.type == MPT_FLOAT, "non-float value was passed to encoder::encode_float");
 		switch (v.format) {
 			case MPF_FLOAT32:
@@ -2403,7 +2405,7 @@ class mp_encoder {
 	}
 
 	// MPT_INT
-	protected void encode_int(const mp_value@ v) {
+	private void encode_int(const mp_value@ v) {
 		assert(v.type == MPT_INT, "non-int value was passed to encoder::encode_int");
 		switch (v.format) {
 			case MPF_POS_FIXINT:
@@ -2451,7 +2453,7 @@ class mp_encoder {
 	}
 
 	// MPT_STRING and MPT_BIN
-	protected void encode_string(const mp_value@ v) {
+	private void encode_string(const mp_value@ v) {
 		assert(v.type == MPT_STRING || v.type == MPT_BIN, "non-string type passed to encoder::encode_string");
 		const string data = v.get_string();
 		switch (v.format) {
@@ -2480,7 +2482,7 @@ class mp_encoder {
 	}
 
 	// MPT_EXT
-	protected void encode_ext(const mp_ext &in v, mp_format format) {
+	private void encode_ext(const mp_ext &in v, mp_format format) {
 		const string data = v.data;
 		switch (format) {
 			// constant widths
@@ -2508,7 +2510,7 @@ class mp_encoder {
 	}
 
 	// MPT_ARRAY
-	protected void encode_array(const mp_value@[] &in v, bool sort_map_keys, uint recursion_level) {
+	private void encode_array(const mp_value@[] &in v, bool sort_map_keys, uint recursion_level) {
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
 		const uint len = v.length();
@@ -2519,7 +2521,7 @@ class mp_encoder {
 	}
 
 	// MPT_MAP
-	protected void encode_map(const mp_map &in v, bool sort_map_keys, uint recursion_level) {
+	private void encode_map(const mp_map &in v, bool sort_map_keys, uint recursion_level) {
 		if (recursion_level > max_recursion)
 			throw(MP_RECURSION_LIMIT_EXCEPTION);
 		mp_value@[]@ p = v.get_pairs_flat(sort_map_keys);
@@ -2539,7 +2541,7 @@ class mp_encoder {
 	// central mp_value encoder with type dispatch
 	// called by the encode_root method and also recursively by map and array code
 	// not used for top-level array, map or ext, due to encode_root routing around value wrapping to avoid a copy
-	protected void encode_value(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
+	private void encode_value(const mp_value@ v, bool sort_map_keys, uint recursion_level) {
 		if (v is null) this.encode_literal(mp_value()); // replace the null handle with the nil value, not equivalent!
 		else {
 			switch (v.type) {
@@ -2651,13 +2653,13 @@ class mp_encoder {
 	}
 
 	// automatically compact during churn if a threshold was specified
-	protected void auto_compact() {
+	private void auto_compact() {
 		uint64 consumed = bytes_consumed;
 		if (consumed >= auto_compact_threshold && consumed >= stream.available) compact(); // allows just up to twice threshold bytes to be in the buffer, to avoid eagerly compacting the instant it's crossed.
 	}
 
 	// helper to reseed the buffer based on the global release threshold
-	protected void reseed(uint64 discarded, const string &in seed) {
+	private void reseed(uint64 discarded, const string &in seed) {
 		if (discarded >= mp_buffer_release_threshold && discarded > seed.length()) {
 			stream.open(seed, "", STREAM_BYTE_ORDER_NETWORK); // open internally closes first if already open. Old allocation is freed
 		} else
