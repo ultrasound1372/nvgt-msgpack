@@ -11,18 +11,18 @@ Like many binary formats, msgpack is a streaming format which allows you to deco
 # Usage
 This library defines the following.
 
-- A value (**mp_value**) type, which stores all the kinds of data that msgpack is capable of handling and allows simple retrieval and construction by the program. This type is necessary as msgpack is dynamically typed and NVGT is not.
-- An **mp_ext** object, used to represent msgpack's extension type mechanism, and an **mp_timestamp** object to represent msgpack time stamps packed in extension types.
-- An **mp_map** object, which serves as the direct analogue for the msgpack mapping, itself a close mapping to JSON's object type or the dictionary type in many languages. It is needed, rather than the direct use of NVGT dictionaries, due to type erasure present in NVGT dictionaries and the fact that msgpack does not require the keys of its maps to be only of the string type.
-- An **mp_decoder** object (referred to as an unpacker in other implementations) which deserializes msgpack data fed to it into **mp_value** objects.
-- An **mp_encoder** object (referred to as a packer in other implementations) which serializes **mp_value** objects into msgpack streams.
-- Various enumerations useful when interacting with msgpack streams, of which the most important for users are **mp_type** and **mp_decoder_state**, listed below.
+- A value (`mp_value`) type, which stores all the kinds of data that msgpack is capable of handling and allows simple retrieval and construction by the program. This type is necessary as msgpack is dynamically typed and NVGT is not.
+- An `mp_ext` object, used to represent msgpack's extension type mechanism, and an `mp_timestamp` object to represent msgpack time stamps packed in extension types.
+- An `mp_map` object, which serves as the direct analogue for the msgpack mapping, itself a close mapping to JSON's object type or the dictionary type in many languages. It is needed, rather than the direct use of NVGT dictionaries, due to type erasure present in NVGT dictionaries and the fact that msgpack does not require the keys of its maps to be only of the string type.
+- An `mp_decoder` object (referred to as an unpacker in other implementations) which deserializes msgpack data fed to it into `mp_value` objects.
+- An `mp_encoder` object (referred to as a packer in other implementations) which serializes `mp_value` objects into msgpack streams.
+- Various enumerations useful when interacting with msgpack streams, of which the most important for users are `mp_type` and `mp_decoder_state`, listed below.
 - Some convenience functions to avoid the need to work with encoder and decoder objects in the simplest of cases, that being when none of the streaming features are needed and the data is almost certainly valid and complete.
 - Some other useful constants, including common exception strings and known extension type codes.
 
-For deserialization, the typical usage pattern would be to instantiate an **mp_decoder**, passing the msgpack data to be deserialized to its constructor and possibly one or more later calls to `mp_decoder.push`. Then a loop that repeatedly calls `mp_decoder.try_read_value()`, checks its state, and when ready calls `mp_decoder.get_value()` would iterate through all the values stored in the msgpack stream, until you ran out of data to read.
+For deserialization, the typical usage pattern would be to instantiate an `mp_decoder`, passing the msgpack data to be deserialized to its constructor and possibly one or more later calls to `mp_decoder.push()`. Then a loop that repeatedly calls `mp_decoder.try_read_value()`, checks its state, and when ready calls `mp_decoder.get_value()` would iterate through all the values stored in the msgpack stream, until you ran out of data to read.
 
-For serialization, the typical usage pattern would be to instantiate an **mp_encoder** and call the appropriate write methods, whether `write_value`, its type-specific versions or overloads that accept bare primitives, and then call `mp_encoder.read()` and `mp_encoder.flush()` as warranted.
+For serialization, the typical usage pattern would be to instantiate an `mp_encoder` and call the appropriate write methods, whether `write_value()`, its type-specific versions or overloads that accept bare primitives, and then call `mp_encoder.read()` and `mp_encoder.flush()` as warranted.
 
 Note that many functions in this library have the possibility to throw exceptions. Many of them simply arise from improper calls, such as trying to get a value of the wrong type, but importantly two that can arise from the incoming data itself is an improper key type or exceeded recursion limit. It is recommended that you wrap your msgpack usage inside a try/catch block and check the exception info, all msgpack exceptions begin with "msgpack", and important ones are defined in constant strings.
 
@@ -30,29 +30,29 @@ Note that many functions in this library have the possibility to throw exception
 ## mp_type
 This enumeration stores all possible types that msgpack is capable of representing, what the specification refers to as format families. It is required to be checked against for retrieval code to function properly. Failure to do so will result in exceptions being thrown when getting to the wrong type.
 
-- **MPT_INT**: An integer. Msgpack supports all the integer types NVGT does, that being (u)int8/16/32/64. It also has 7-bit positive and 5-bit negative formats, which internally map to uint8 and int8 respectively. Encoders will shrink to the smallest type that can represent a given quantity. When retrieving integers, the issues of width and sign are left completely up to the user, NVGT facilitates the automatic casting and sign extension of any of these types. Importantly, it allows getting a signed int to an unsigned one and vice versa and copies the bit pattern directly, which can produce completely unexpected values to code that isn't careful to match the signs!
-- **MPT_NIL**: The nil type, in various places called nil, null, None and undefined. This type has no value to retrieve.
-- **MPT_BOOLEAN**: A boolean, which can only store the values true or false. Maps to NVGT's bool type.
-- **MPT_FLOAT**: A floating point value, stored as either single-precision (NVGT's float) or double-precision (NVGT's double). Getting to the other type is possible, but note that getting from a represented double to an internal float is liable to lose precision, whereas the reverse is not true. Serializers may choose to convert a double to a float to save 4 bytes, and this one does, but only if it will incur no loss of precision.
-- **MPT_STRING**: A text string. Importantly, according to the version 2 specification, all values of this type should be encoded in valid UTF-8, I.E. this is not for storing arbitrary bytes. Maps to NVGT's string type, where this constraint is not enforced, NVGT strings may contain arbitrary bytes.
-- **MPT_BIN**: A binary string (bytestring). Designed for serializing binary data rather than text. Correct usage of this and the above string type for their respective purposes is crucial to interoperability with other msgpack libraries and any defined schema applications may use. Also maps to NVGT's string type.
-- **MPT_ARRAY**: An array, also called a list in some languages, functionally equivalent to JSON's array type. Stores a series of values accessed by an index in a well-defined order. Like JSON, arrays need not be homogeneous, I.E. an array can contain any combination of values within it. Maps to an array of value handles (`mp_value@[]`) in NVGT.
-- **MPT_MAP**: A mapping, also called a dictionary or dict, similar to JSON's object type. Associates keys with values. Maps to `mp_map` objects in NVGT. NVGT dictionaries allow only strings as keys, and for API compatibility and ease of use this is preserved in this library's map object. Msgpack itself places no constraints on keys, including the existence of duplicate keys, but many libraries require these types be easily hashable and that there are no duplicates. This library will silently coerce integer, float, boolean, and nil values to string representations to allow loading such data if not in strict mode, and will always coerce bin types, but note that this adds the potential of coerced values ending up as duplicate keys, at which point the original value may be lost. Regardless of strict key mode, if duplicate keys exist in a map being deserialized, which value is present under that key is unspecified. If you attempt to deserialize a dictionary which stores array, map, or extension types as keys, an exception will be thrown and this map cannot be deserialized. The same is true in other implementations.
-- **MPT_EXT**: A msgpack-specific type, representing a tuple of an int8 indicating a specific extension type, and a bytestring representing the payload. Per the specification, extension types with a value less than 0 are strictly reserved for the msgpack specification itself to define, leaving the user with the available values 0-127. Each application may register their own extension types and deal with them as they desire, any of these are defined to be application-specific. Maps to `mp_ext` objects in NVGT.
-- **MPT_UNDETERMINED**: Type is not known yet. Should never actually occur, is used merely as a placeholder in internal bookkeeping. If it does occur anywhere, expect at best a thrown exception, at worst undefined behavior.
+- `MPT_INT`: An integer. Msgpack supports all the integer types NVGT does, that being (u)int8/16/32/64. It also has 7-bit positive and 5-bit negative formats, which internally map to uint8 and int8 respectively. Encoders will shrink to the smallest type that can represent a given quantity. When retrieving integers, the issues of width and sign are left completely up to the user, NVGT facilitates the automatic casting and sign extension of any of these types. Importantly, it allows getting a signed int to an unsigned one and vice versa and copies the bit pattern directly, which can produce completely unexpected values to code that isn't careful to match the signs!
+- `MPT_NIL`: The nil type, in various places called nil, null, None and undefined. This type has no value to retrieve.
+- `MPT_BOOLEAN`: A boolean, which can only store the values true or false. Maps to NVGT's bool type.
+- `MPT_FLOAT`: A floating point value, stored as either single-precision (NVGT's float) or double-precision (NVGT's double). Getting to the other type is possible, but note that getting from a represented double to an internal float is liable to lose precision, whereas the reverse is not true. Serializers may choose to convert a double to a float to save 4 bytes, and this one does, but only if it will incur no loss of precision.
+- `MPT_STRING`: A text string. Importantly, according to the version 2 specification, all values of this type should be encoded in valid UTF-8, I.E. this is not for storing arbitrary bytes. Maps to NVGT's string type, where this constraint is not enforced, NVGT strings may contain arbitrary bytes.
+- `MPT_BIN`: A binary string (bytestring). Designed for serializing binary data rather than text. Correct usage of this and the above string type for their respective purposes is crucial to interoperability with other msgpack libraries and any defined schema applications may use. Also maps to NVGT's string type.
+- `MPT_ARRAY`: An array, also called a list in some languages, functionally equivalent to JSON's array type. Stores a series of values accessed by an index in a well-defined order. Like JSON, arrays need not be homogeneous, I.E. an array can contain any combination of values within it. Maps to an array of value handles (`mp_value@[]`) in NVGT.
+- `MPT_MAP`: A mapping, also called a dictionary or dict, similar to JSON's object type. Associates keys with values. Maps to `mp_map` objects in NVGT. NVGT dictionaries allow only strings as keys, and for API compatibility and ease of use this is preserved in this library's map object. Msgpack itself places no constraints on keys, including the existence of duplicate keys, but many libraries require these types be easily hashable and that there are no duplicates. This library will silently coerce integer, float, boolean, and nil values to string representations to allow loading such data if not in strict mode, and will always coerce bin types, but note that this adds the potential of coerced values ending up as duplicate keys, at which point the original value may be lost. Regardless of strict key mode, if duplicate keys exist in a map being deserialized, which value is present under that key is unspecified. If you attempt to deserialize a dictionary which stores array, map, or extension types as keys, an exception will be thrown and this map cannot be deserialized. The same is true in other implementations.
+- `MPT_EXT`: A msgpack-specific type, representing a tuple of an int8 indicating a specific extension type, and a bytestring representing the payload. Per the specification, extension types with a value less than 0 are strictly reserved for the msgpack specification itself to define, leaving the user with the available values 0-127. Each application may register their own extension types and deal with them as they desire, any of these are defined to be application-specific. Maps to `mp_ext` objects in NVGT.
+- `MPT_UNDETERMINED`: Type is not known yet. Should never actually occur, is used merely as a placeholder in internal bookkeeping. If it does occur anywhere, expect at best a thrown exception, at worst undefined behavior.
 
 ## mp_decoder_state
-This enumeration stores all possible states of an **mp_decoder**, as returned by the various read calls and the `get_state()` method. This is used to communicate where along the decoder is back to the caller so that it can be used properly.
+This enumeration stores all possible states of an `mp_decoder`, as returned by the various read calls and the `get_state()` method. This is used to communicate where along the decoder is back to the caller so that it can be used properly.
 
-- **MPDS_READY**: The decoder is ready to read a new value from the stream, no prior value is in the middle of being read. The next immediate thing you should do is call either the `try_read_value()` method or the `read_format()` method directly. A single byte will be read from the stream to determine the format of the next value, or if this is the end of the stream.
-- **MPDS_COUNT**: The format byte has been read, and now a number indicating the length of some container or the value of a numeric type needs to be read. This state is transitioned to from the `read_format()` method, and indicates you should call the `read_count()` method next. This method will read 1, 2, 4, or 8 bytes from the stream depending on the format.
-- **MPDS_EXT_TYPE**: The format specifies an extension type is to be read, and the size has already been determined. Next the int8 which determines the type of the extension is to be read by calling `read_ext_type()`, which reads one byte from the stream.
-- **MPDS_CONTENT**: The content of a msgpack value needs to be read, after its length has already been determined from the count state. This state indicates you should call `read_content()`. This method will read any number of bytes from the stream to satisfy the content of the value, which may include recursively reading other values inside arrays and/or maps.
-- **MPDS_READ**: A value has been fully read from the stream and is ready for retrieval. In order to continue, you must call the `get_value()` method to retrieve it, or the `discard_value` method to drop it. Calling either one of these at this state will clear the internal value state and transition the decoder back to the **MPDS_READY** state, at which point you may continue to read values from the stream.
-- **MPDS_MORE_DATA**: During the task of reading a value from the stream via any of the read methods, the decoder has determined it needs more bytes fed to it to continue to read the whole value. When more bytes are available, you should feed them to the decoder with the `push(string)` method, and if it returns true, proceed from the point you left off. If you are calling read methods directly, you should call `get_state()` here to see what state the decoder has transitioned back to in order to know which read method to resume.
-- **MPDS_END_DATA**: The stream ran out of bytes directly upon attempting to read a format byte, potentially indicating that the stream is finished. This is not necessarily the case, however, chunked input could simply have terminated on a value boundary by chance. If you know there is more data, push and read format again. If you know that is all the data, you are finished decoding this stream. It is advised you call `mp_decoder.reset()` to clear its internal buffers.
-- **MPDS_INVALID**: An invalid condition has occurred, and/or the stream is malformed. The decoder is now jammed and no further operations on it will succeed. Resetting it is your only option.
-- **MPDS_INVALID_OPERATION**: This is returned if you attempt to call the wrong method for the current state, but causes no actual state transition.
+- `MPDS_READY`: The decoder is ready to read a new value from the stream, no prior value is in the middle of being read. The next immediate thing you should do is call either the `try_read_value()` method or the `read_format()` method directly. A single byte will be read from the stream to determine the format of the next value, or if this is the end of the stream.
+- `MPDS_COUNT`: The format byte has been read, and now a number indicating the length of some container or the value of a numeric type needs to be read. This state is transitioned to from the `read_format()` method, and indicates you should call the `read_count()` method next. This method will read 1, 2, 4, or 8 bytes from the stream depending on the format.
+- `MPDS_EXT_TYPE`: The format specifies an extension type is to be read, and the size has already been determined. Next the int8 which determines the type of the extension is to be read by calling `read_ext_type()`, which reads one byte from the stream.
+- `MPDS_CONTENT`: The content of a msgpack value needs to be read, after its length has already been determined from the count state. This state indicates you should call `read_content()`. This method will read any number of bytes from the stream to satisfy the content of the value, which may include recursively reading other values inside arrays and/or maps.
+- `MPDS_READ`: A value has been fully read from the stream and is ready for retrieval. In order to continue, you must call the `get_value()` method to retrieve it, or the `discard_value()` method to drop it. Calling either one of these at this state will clear the internal value state and transition the decoder back to the `MPDS_READY` state, at which point you may continue to read values from the stream.
+- `MPDS_MORE_DATA`: During the task of reading a value from the stream via any of the read methods, the decoder has determined it needs more bytes fed to it to continue to read the whole value. When more bytes are available, you should feed them to the decoder with the `push(string)` method, and if it returns true, proceed from the point you left off. If you are calling read methods directly, you should call `get_state()` here to see what state the decoder has transitioned back to in order to know which read method to resume.
+- `MPDS_END_DATA`: The stream ran out of bytes directly upon attempting to read a format byte, potentially indicating that the stream is finished. This is not necessarily the case, however, chunked input could simply have terminated on a value boundary by chance. If you know there is more data, push and read format again. If you know that is all the data, you are finished decoding this stream. It is advised you call `mp_decoder.reset()` to clear its internal buffers.
+- `MPDS_INVALID`: An invalid condition has occurred, and/or the stream is malformed. The decoder is now jammed and no further operations on it will succeed. Resetting it is your only option.
+- `MPDS_INVALID_OPERATION`: This is returned if you attempt to call the wrong method for the current state, but causes no actual state transition.
 
 # Constants
 The following public constants are a defined part of this API.
@@ -101,9 +101,9 @@ string mp_dumps(const mp_value@ v, bool sort_map_keys = false, bool strict_map_k
 `string`: The serialized representation of the given value.
 
 ### Remarks
-This function is a shortcut for creating an encoder instance to handle a single value. If you wish, the output of successive calls of this function may be concatenated to form a valid msgpack stream, but see `dumps_chain` for a more efficient way of doing that. The null handle will be serialized as the nil value thanks to the encoder's `write_value` method.
+This function is a shortcut for creating an encoder instance to handle a single value. If you wish, the output of successive calls of this function may be concatenated to form a valid msgpack stream, but see `mp_dumps_chain()` for a more efficient way of doing that. The null handle will be serialized as the nil value thanks to the encoder's `write_value()` method.
 
-See the remarks of the encoder's constructor and `write_value` methods for the other arguments.
+See the remarks of the encoder's constructor and `write_value()` methods for the other arguments.
 
 ## mp_dumps_chain
 Serialize the given list of value objects to a msgpack stream and return the complete contents as a string.
@@ -122,9 +122,9 @@ string mp_dumps_chain(const mp_value@[] &in v, bool sort_map_keys = false, bool 
 `string`: The msgpack stream formed by writing all of these values in the order given by the passed array.
 
 ### Remarks
-This function is a shortcut for creating an encoder instance to handle multiple values all known ahead of time. Unlike passing a value of type array to `dumps`, the array here is not serialized as a msgpack array. Rather it operates by calling the temporary encoder's `write_value` method on each array item successively, producing a stream of values. Any null handles in the array will be serialized as the nil value thanks to the encoder's `write_value` method.
+This function is a shortcut for creating an encoder instance to handle multiple values all known ahead of time. Unlike passing a value of type array to `mp_dumps()`, the array here is not serialized as a msgpack array. Rather it operates by calling the temporary encoder's `write_value()` method on each array item successively, producing a stream of values. Any null handles in the array will be serialized as the nil value thanks to the encoder's `write_value()` method.
 
-See the remarks of the encoder's constructor and `write_value` methods for the other arguments.
+See the remarks of the encoder's constructor and `write_value()` methods for the other arguments.
 
 ## mp_loads
 Deserialize a value from a string containing a complete representation of a single value.
@@ -142,7 +142,7 @@ mp_value@ mp_loads(string data, bool strict_map_keys = true, uint max_recursion 
 `mp_value@`: A loaded value object if deserialization was successful, or null if an error occurred.
 
 ### Remarks
-This function is a shortcut for creating a decoder to deserialize a single value. The returned value will be null if any state other than **MPDS_READ** occurs in the temporary decoder after calling `try_read_value`, including if any exception is thrown. Any thrown exception will be swallowed by this function and does not propagate to the caller. If the passed string contains more than one serialized value, only the first will be returned, and the rest will be silently discarded. See `loads_chain` for a function for such a case.
+This function is a shortcut for creating a decoder to deserialize a single value. The returned value will be null if any state other than `MPDS_READ` occurs in the temporary decoder after calling `try_read_value()`, including if any exception is thrown. Any thrown exception will be swallowed by this function and does not propagate to the caller. If the passed string contains more than one serialized value, only the first will be returned, and the rest will be silently discarded. See `mp_loads_chain()` for a function for such a case.
 
 See the remarks for the decoder's constructor for the other arguments.
 
@@ -162,7 +162,7 @@ mp_value@[]@ mp_loads_chain(string data, bool strict_map_keys = true, uint max_r
 `mp_value@[]@`: A handle to an array containing all values that were able to be deserialized successfully.
 
 ### Remarks
-This function is a shortcut for creating a decoder to deserialize a stream of values, if you know for a fact that you have the complete stream available at once. It will repeatedly call `try_read_value` and `get_value` on the temporary decoder as long as the states will let it, and will return upon the first error or other state transition it encounters. Any incomplete values (ones that result in **MPDS_MORE_DATA**) will cause the function to stop immediately, as will the invalid state and any exceptions thrown. When it returns, the list of values obtained up to that point will be returned, or an empty array if not even one value could be deserialized successfully. Any exceptions are swallowed by this function and do not propagate to the caller, and the returned array will never be null.
+This function is a shortcut for creating a decoder to deserialize a stream of values, if you know for a fact that you have the complete stream available at once. It will repeatedly call `try_read_value()` and `get_value()` on the temporary decoder as long as the states will let it, and will return upon the first error or other state transition it encounters. Any incomplete values (ones that result in `MPDS_MORE_DATA`) will cause the function to stop immediately, as will the invalid state and any exceptions thrown. When it returns, the list of values obtained up to that point will be returned, or an empty array if not even one value could be deserialized successfully. Any exceptions are swallowed by this function and do not propagate to the caller, and the returned array will never be null.
 
 See the remarks for the decoder's constructor for the other arguments.
 
@@ -189,20 +189,20 @@ When converting program data into msgpack values via direct value construction, 
 - Arrays and maps are shallow copied, and their format dynamically adapts to their size.
 - Ext types are stored as the smallest format necessary to hold their data, with fixext preferred when possible.
 - Vectors are stored as this library's vector ext type (86).
-- NVGT timestamps are stored as ext type -1 through **mp_timestamp**, with the nanoseconds portion holding 0 in the last three digits.
+- NVGT timestamps are stored as ext type -1 through `mp_timestamp`, with the nanoseconds portion holding 0 in the last three digits.
 
 ### Thread Safety
 All of the objects in this library do not contain any locks or other concurrency primitives to keep them well-behaved under concurrent modification. When using them in a multithreaded application, keep the following in mind.
 
-- **mp_ext** and **mp_timestamp** objects are immutable. Once constructed, it is safe to pass them between threads, just as you would pass any other immutable object.
-- **mp_value** objects are immutable depending on the type of value they store. When storing anything other than maps and arrays, they are immutable in truth, and may be treated accordingly. When storing maps and arrays, however, it is possible for a clever caller to mutate the array and map that is stored inside the value even while other callers hold it. These changes are reflected in the format property if the encoding would change under sequential execution, but under concurrent execution such values should be handled with care. Ideally by not mutating them after they have been made into values.
-- **mp_map** objects and arrays of values (`mp_value@[]@`), are not thread safe. Arrays are not thread safe in NVGT, and neither are the underlying dictionaries used by `mp_map`.
-- **mp_encoder** and **mp_decoder** objects are not thread safe. Their internal state as well as the datastreams they hold are likely to be corrupted if called concurrently. For this reason, these objects should ideally belong to only one thread.
-- **mp_encoder** objects operate directly on containers passed to them, at the top level and with any nesting. Modifying a container from another thread while an encoder is encoding it is undefined behavior.
+- `mp_ext` and `mp_timestamp` objects are immutable. Once constructed, it is safe to pass them between threads, just as you would pass any other immutable object.
+- `mp_value` objects are immutable depending on the type of value they store. When storing anything other than maps and arrays, they are immutable in truth, and may be treated accordingly. When storing maps and arrays, however, it is possible for a clever caller to mutate the array and map that is stored inside the value even while other callers hold it. These changes are reflected in the format property if the encoding would change under sequential execution, but under concurrent execution such values should be handled with care. Ideally by not mutating them after they have been made into values.
+- `mp_map` objects and arrays of values (`mp_value@[]@`), are not thread safe. Arrays are not thread safe in NVGT, and neither are the underlying dictionaries used by `mp_map`.
+- `mp_encoder` and `mp_decoder` objects are not thread safe. Their internal state as well as the datastreams they hold are likely to be corrupted if called concurrently. For this reason, these objects should ideally belong to only one thread.
+- `mp_encoder` objects operate directly on containers passed to them, at the top level and with any nesting. Modifying a container from another thread while an encoder is encoding it is undefined behavior.
 
-All but **mp_encoder** and **mp_decoder** objects are safe to be passed between threads, especially via some thread safe transport such as a synchronized queue. It is allowed to construct a value on one thread and have it encoded on another, so long as the value is never modified after handing it off.
+All but `mp_encoder` and `mp_decoder` objects are safe to be passed between threads, especially via some thread safe transport such as a synchronized queue. It is allowed to construct a value on one thread and have it encoded on another, so long as the value is never modified after handing it off.
 
-When arrays, maps, or ext objects are wrapped in values, including when they are added to other arrays or maps, the value wrapping causes a copy to be made. Mutations in the source object are not reflected in the value. This is due to NVGT's behavior with the **any** object passed a reference. However, if a caller then retrieves a handle to the array or map via the get methods or by casting, storing directly to a handle type, that caller now holds a reference to the array or map inside the value. Mutating at this point *will* change the value.
+When arrays, maps, or ext objects are wrapped in values, including when they are added to other arrays or maps, the value wrapping causes a copy to be made. Mutations in the source object are not reflected in the value. This is due to NVGT's behavior with the `any` object passed a reference. However, if a caller then retrieves a handle to the array or map via the get methods or by casting, storing directly to a handle type, that caller now holds a reference to the array or map inside the value. Mutating at this point *will* change the value.
 
 ### Buffering and Compaction
 Encoder and decoder objects internally make use of NVGT's datastream objects, a wrapper over C++ stringstream. This results in a few behaviors.
@@ -217,7 +217,7 @@ Compaction can be performed manually by calling `bool compact()` on these object
 
 The auto-compact threshold determines how many bytes must be consumed yet still in the buffer before automatic compaction is considered. If the number of consumed bytes exceeds both the threshold and the number of unconsumed bytes, the buffer will be compacted.  
 If the threshold is set to 0, automatic compaction is disabled.  
-Automatic compaction is performed during calls to `push()` and `get_value` on decoders, and calls to `read()` on encoders.
+Automatic compaction is performed during calls to `push()` and `get_value()` on decoders, and calls to `read()` on encoders.
 
 Note that as compaction manipulates the buffer and its cursors (preserving everything after the read cursor and resetting it to 0 when the buffer is compacted) automatic compaction should not be used on an encoder if you intend to use any of the seek functions. The two will conflict and may lead to loss of data.
 
@@ -256,14 +256,14 @@ If you wish to support serialization and deserialization of your own custom obje
 #### Notes
 
 1. This may be wrapped as either the single-precision or double-precision format depending on the value passed in. If the double can safely be cast to a float with no loss of precision, it will be stored as one.
-2. Throws an exception if the string is longer than (2^32)-1 bytes, as that is the highest length that can be represented in msgpack. The function of the **is_bin** boolean is to decide whether it should be packed as msgpack's str or bin types. By default, all strings are packed as text, and should be valid UTF-8. If it should be treated as an opaque bytestring, pass true as the second argument. Note that this constructor does not support implicit conversion of strings due to the second parameter, which is kept by design. To coerce a string to a value, call it explicitly.
+2. Throws an exception if the string is longer than (2^32)-1 bytes, as that is the highest length that can be represented in msgpack. The function of the `is_bin` boolean is to decide whether it should be packed as msgpack's str or bin types. By default, all strings are packed as text, and should be valid UTF-8. If it should be treated as an opaque bytestring, pass true as the second argument. Note that this constructor does not support implicit conversion of strings due to the second parameter, which is kept by design. To coerce a string to a value, call it explicitly.
 3. Throws an exception if the map or array has more than (2^32)-1 items. The passed in value should be a reference rather than a handle to avoid any passing of null. Passing of the reference in this case results in a shallow copy being made, so further modifications to the original object which was wrapped is not reflected in the value. If you retrieve a handle back to the stored map or array, however, modification is possible, and the format property will change to reflect any modifications to the size. It is best if you save value wrapping to as late as possible to avoid synchronization issues.
 4. Throws an exception if the ext object's data is longer than (2^32)-1 bytes.
 5. Any numeric values passed in will be coerced to the smallest type capable of representing that number before encoding, to take up the smallest number of bytes. In addition, all positive numbers will be coerced to unsigned types before this takes place, leaving negative numbers to use the signed encodings alone. As such, the format of the resulting value objects depends on the actual number rather than the type that was passed in. This does not apply to values given from decoders, which use the original format directly.
 6. The 1.0.0 sanctioned way to perform this conversion was to explicitly pass through either `mp_ext` or `mp_timestamp`, but implicit conversion operations on the builtin types would still compile and produce silently wrong data if one is passed straight to a value. Vectors implicitly convert to strings of the form `(x, y, z)` and NVGT timestamps implicitly convert to an `int64` representing the number of microseconds. For this reason, these constructors were added in 1.1.0 to close that hole and correctly encode such slips. This has the effect of officially blessing direct conversions of vectors and NVGT timestamps to values. Symmetric getters and conversions from values directly are not defined.
 
 ### Methods
-All of these methods work on both regular and const **mp_value** references and handles.
+All of these methods work on both regular and const `mp_value` references and handles.
 
 #### is_nil
 Returns true if this value represents nil, false otherwise.
@@ -297,19 +297,19 @@ The specified type if possible. If not possible, `MP_TYPE_MISMATCH_EXCEPTION` wi
 
 ##### Notes
 1. This get method is used for both the str and bin types, as the function of these methods is based on the NVGT types they return. The value's type property will determine whether this should be treated as a text or binary string.
-2. The **allow_int_source** parameter determines whether integer types will be coerced to floating point types (true) or whether attempting to do so will throw the type mismatch exception (false). Especially in the case of getting to **float**, loss of precision concerns apply!
-3. All of these methods will function so long as the value is of type **MPT_INT**, automatic coercion is internally performed. This means that bits are copied directly and truncated or sign-extended as needed. In particular, this means that you are allowed to get an unsigned type to a signed type and vice versa, which can have undesirable behavior if done wrong! It is safe to get a signed or unsigned type to a larger signed type, and it is always safe to get a smaller type to a larger type if they are both the same signedness. Doing anything else runs the risk of producing unexpected values as a result of two's complement. If you are uncertain exactly what type the value was stored as and thus what conversions are safe, check the value's format property, which tells you exactly what binary representation the value uses, or check the signed property to determine its signedness alone if you intend to use a 64-bit return type.
+2. The `allow_int_source` parameter determines whether integer types will be coerced to floating point types (true) or whether attempting to do so will throw the type mismatch exception (false). Especially in the case of getting to `float`, loss of precision concerns apply!
+3. All of these methods will function so long as the value is of type `MPT_INT`, automatic coercion is internally performed. This means that bits are copied directly and truncated or sign-extended as needed. In particular, this means that you are allowed to get an unsigned type to a signed type and vice versa, which can have undesirable behavior if done wrong! It is safe to get a signed or unsigned type to a larger signed type, and it is always safe to get a smaller type to a larger type if they are both the same signedness. Doing anything else runs the risk of producing unexpected values as a result of two's complement. If you are uncertain exactly what type the value was stored as and thus what conversions are safe, check the value's format property, which tells you exactly what binary representation the value uses, or check the signed property to determine its signedness alone if you intend to use a 64-bit return type.
 4. Any mutation performed on the resulting handle will propagate back to the value object it came from, including if this object is stored inside some container. As mentioned above, this may cause the format property in particular to change. Mutable handles are still returned even from a const value.
 
 ### Properties
 #### type
-The type (format family) of this value expressed as a value from the **mp_type** enumeration.
+The type (format family) of this value expressed as a value from the `mp_type` enumeration.
 ```
 const mp_type type;
 ```
 
 #### format
-The format (specific representation) of this value expressed as a value from the **mp_format** enumeration.
+The format (specific representation) of this value expressed as a value from the `mp_format` enumeration.
 ```
 const mp_format format;
 ```
@@ -321,17 +321,17 @@ const int signed;
 ```
 This property returns one of three possible values.
 
-- 0: The format is an unsigned type, which is any of the **MPF_UINT** formats or **MPF_POS_FIXINT**.
-- 1: The format is a signed type, which is any of the **MPF_INT** formats or **MPF_NEG_FIXINT**.
-- -1: The format does not have sign bit semantics. True for every format family besides **MPT_INT** and **MPT_FLOAT**, where **MPT_FLOAT** always returns signed.
+- 0: The format is an unsigned type, which is any of the `MPF_UINT` formats or `MPF_POS_FIXINT`.
+- 1: The format is a signed type, which is any of the `MPF_INT` formats or `MPF_NEG_FIXINT`, and also either format of type `MPT_FLOAT` (which is always signed).
+- -1: The format does not have sign bit semantics. True for every format family besides `MPT_INT` and `MPT_FLOAT`.
 
 ### Supported Operations
 Value objects support equality comparison (`==`), which compares recursively by type and value. Importantly, this means that due to the type not matching, an integer value will never compare equal to a float value even if they are numerically equal, and likewise a string value will never compare equal to a bin value even if they have the same contents.
-Different formats of the same type, however, such as **MPF_FLOAT32** and **MPF_FLOAT64**, will compare equal if the highest upcasts of them both compare equal. This applies to integers as well, which upcast to the 64-bit type of the same sign, except if one format is signed and the other is unsigned. They will always compare unequal in that case, even if they might be equal in their binary representations.
+Different formats of the same type, however, such as `MPF_FLOAT32` and `MPF_FLOAT64`, will compare equal if the highest upcasts of them both compare equal. This applies to integers as well, which upcast to the 64-bit type of the same sign, except if one format is signed and the other is unsigned. They will always compare unequal in that case, even if they might be equal in their binary representations.
 
 Value objects support implicit and explicit conversion to `bool`, `float`, `double`, `string`, (u)int8/16/32/64, `mp_value@[]`, `mp_map`, and `mp_ext`. They also support implicit and explicit casting to `mp_value@[]@`, `mp_map@`, and `mp_ext@`. In the case of casting to the wrong type, the cast will simply return null, standard for an invalid cast, rather than the type mismatch exception being thrown.
 
-Conversions to arrays or maps return a shallow copy of the contents, while casting (as get) returns a handle whose mutations will reach the value, see above. A `const mp_value` is only capable of casting to `const mp_value@[]@` (array itself is const) and `const mp_map@`, not the mutable versions. A mutable `mp_value` casts to mutable arrays and maps. Notably, this does not protect the owner of the value, as `get_map` and `get_array` always return mutable handles.
+Conversions to arrays or maps return a shallow copy of the contents, while casting (as get) returns a handle whose mutations will reach the value, see above. A `const mp_value` is only capable of casting to `const mp_value@[]@` (array itself is const) and `const mp_map@`, not the mutable versions. A mutable `mp_value` casts to mutable arrays and maps. Notably, this does not protect the owner of the value, as `get_map()` and `get_array()` always return mutable handles.
 
 In the case of implicit or explicit conversion to string, all but array, map, and ext are supported. The others will yield a string representation suitable for their format. String and bin will be represented as-is, Floating point types will be stringified from double, integers will be stringified from uint64 or int64 depending on their sign, booleans will be represented by the strings "true" or "false", and nil will be represented by the string "null". Attempting to convert an array, map or ext to string will throw the type mismatch exception.
 
@@ -366,15 +366,15 @@ const mp_format format;
 ### Supported Operations
 Ext objects support equality comparison (`==`) which compares by type and data.
 
-An ext object with the type code **MP_EXT_TIMESTAMP** can be cast to an **mp_timestamp** object. Note that doing this may throw a "msgpack invalid timestamp" exception if the payload is not a valid msgpack timestamp.
+An ext object with the type code `MP_EXT_TIMESTAMP` can be cast to an `mp_timestamp` object. Note that doing this may throw a "msgpack invalid timestamp" exception if the payload is not a valid msgpack timestamp.
 
-An ext object with the type code **MP_EXT_VECTOR** can be converted to a **vector** object defined by NVGT, using the explicit conversion of the form `vector(ext)`. When doing this, if the payload is not the correct length, the type mismatch exception will be thrown.
-A **vector** object can likewise be implicitly or explicitly converted to an ext object.
+An ext object with the type code `MP_EXT_VECTOR` can be converted to a `vector` object defined by NVGT, using the explicit conversion of the form `vector(ext)`. When doing this, if the payload is not the correct length, the type mismatch exception will be thrown.
+A `vector` object can likewise be implicitly or explicitly converted to an ext object.
 
 The serialization of vectors, which is a custom implementation by this library, is achieved by using the type code 86 (ASCII V), and a payload consisting of the three floats (in network byte order) written in the order x y z.
 
 ## mp_timestamp
-A timestamp representing seconds and nanoseconds since the unix epoch (1970-01-01T0:00+0:00) stored as the standard msgpack extension type -1, the constant **MP_EXT_TIMESTAMP**. This object is immutable.
+A timestamp representing seconds and nanoseconds since the unix epoch (1970-01-01T0:00+0:00) stored as the standard msgpack extension type -1, the constant `MP_EXT_TIMESTAMP`. This object is immutable.
 
 Warning: Due to the fact that NVGT's timestamp precision is microseconds, round-tripping through NVGT timestamp objects is not lossless! The nanoseconds will be truncated to 0 and you will be left with microsecond precision.
 
@@ -382,10 +382,10 @@ Warning: Due to the fact that NVGT's timestamp precision is microseconds, round-
 
 | Signature | Purpose |
 | --- | --- |
-| `mp_timestamp(const mp_ext &in);` | Construct an **mp_timestamp** object from an ext object of the correct type and format. If the passed in ext object is not the correct type, the type mismatch exception will be thrown. If the data is the wrong length or nanoseconds is out of range, an exception beginning with "msgpack invalid timestamp" will be thrown. This constructor is used for explicit conversions. |
-| `mp_timestamp(int64 seconds, uint nanoseconds);` | Construct an **mp_timestamp** object holding the specified timestamp, expressed in seconds since the epoch and nanoseconds since that second. Throws an exception beginning with "msgpack invalid timestamp" if nanoseconds is greater than 999999999. |
-| `mp_timestamp(int64 microseconds);` | Construct an **mp_timestamp** object from the provided number of microseconds, which like the NVGT timestamp expresses the number of microseconds since the Unix epoch. |
-| `mp_timestamp(timestamp);` | Construct an **mp_timestamp** object based on the provided NVGT timestamp object. |
+| `mp_timestamp(const mp_ext &in);` | Construct an `mp_timestamp` object from an ext object of the correct type and format. If the passed in ext object is not the correct type, the type mismatch exception will be thrown. If the data is the wrong length or nanoseconds is out of range, an exception beginning with "msgpack invalid timestamp" will be thrown. This constructor is used for explicit conversions. |
+| `mp_timestamp(int64 seconds, uint nanoseconds);` | Construct an `mp_timestamp` object holding the specified timestamp, expressed in seconds since the epoch and nanoseconds since that second. Throws an exception beginning with "msgpack invalid timestamp" if nanoseconds is greater than 999999999. |
+| `mp_timestamp(int64 microseconds);` | Construct an `mp_timestamp` object from the provided number of microseconds, which like the NVGT timestamp expresses the number of microseconds since the Unix epoch. |
+| `mp_timestamp(timestamp);` | Construct an `mp_timestamp` object based on the provided NVGT timestamp object. |
 
 ### Methods
 #### as_microseconds
@@ -408,14 +408,14 @@ const uint nanoseconds;
 ```
 
 ### Supported Operations
-Mp_timestamp objects support equality comparison (`==`) with **mp_ext** objects, and will return not equal if either the time stamps do not match or if the other ext object is not a timestamp. They support relational comparison (`==, !=, <, <=, >, >=`) with **mp_timestamp** and NVGT **timestamp** objects. In the case of comparing with NVGT **timestamp** objects, comparison is made with full nanosecond precision, rather than throwing away nanoseconds to compare at the microsecond level. Thus these objects will not compare equal unless the nanoseconds portion of this timestamp object only stores down to microsecond precision, and has the actual nanoseconds part at 0.
+`mp_timestamp` objects support equality comparison (`==`) with `mp_ext` objects, and will return not equal if either the time stamps do not match or if the other ext object is not a timestamp. They support relational comparison (`==, !=, <, <=, >, >=`) with `mp_timestamp` and NVGT `timestamp` objects. In the case of comparing with NVGT `timestamp` objects, comparison is made with full nanosecond precision, rather than throwing away nanoseconds to compare at the microsecond level. Thus these objects will not compare equal unless the nanoseconds portion of this timestamp object only stores down to microsecond precision, and has the actual nanoseconds part at 0.
 
 Mp_timestamp objects support explicit conversion to timestamp in the form `timestamp(obj)`, and both implicit and explicit casts and conversion to ext objects.
 
 ## mp_map
 A map object is similar to a dictionary in function, and is required in order to serialize a key/value store into msgpack, as you cannot encode bare dictionaries.
 
-Note that, unlike NVGT dictionaries, a msgpack map can have multiple types of objects for its keys, mentioned above. All non-string keys are coerced to strings using the string conversion provided by the value object, to allow you to still use strings when getting. If you want to add values with text(str) keys to a map you can use the set methods that take a string key. If you wish to use any other key type, including bin, you must use the `set_pair` method explicitly.
+Note that, unlike NVGT dictionaries, a msgpack map can have multiple types of objects for its keys, mentioned above. All non-string keys are coerced to strings using the string conversion provided by the value object, to allow you to still use strings when getting. If you want to add values with text(str) keys to a map you can use the set methods that take a string key. If you wish to use any other key type, including bin, you must use the `set_pair()` method explicitly.
 
 The map object attempts as best it can to mirror the dictionary API (including method aliases provided by NVGT) as well as having automatic type-choosing set and get methods for different types of objects (represented by '?' for argument types). But in order to grant full functionality it also provides extra methods. For simplicity, methods taken directly from the dictionary API will not have their own documentation written out fully, instead they will be listed below under dictionary equivalents. Consult the NVGT dictionary documentation for behaviors of such methods.
 
@@ -432,7 +432,7 @@ The map object attempts as best it can to mirror the dictionary API (including m
 - `void set(string key, ? val);`
 
 ##### Remarks
-The '?' argument type used in **get** and **set** is not truly capable of supporting any type of object, as dictionary is. Instead, it is constrained to the types of objects that value objects can hold. That is `bool`, `float`, `double`, `string`, `(u)int8/16/32/64`, `mp_value@[]`, `mp_map`, and `mp_ext`. Additionally, set is capable of accepting the NVGT built-in `vector` and `timestamp` objects; see **mp_value** constructor notes for the reasoning.  
+The '?' argument type used in `get()` and `set()` is not truly capable of supporting any type of object, as dictionary is. Instead, it is constrained to the types of objects that value objects can hold. That is `bool`, `float`, `double`, `string`, `(u)int8/16/32/64`, `mp_value@[]`, `mp_map`, and `mp_ext`. Additionally, `set()` is capable of accepting the NVGT built-in `vector` and `timestamp` objects; see `mp_value` constructor notes for the reasoning.  
 Furthermore, when getting to the array, map and ext types, the type to store the result in MUST be a handle, and should be passed to the get function including the `@`. That is something like the following.
 ```
 // assume we have some map called m, containing another map under the key submap. Getting it must be done like this.
@@ -527,7 +527,7 @@ void set(string key, mp_value@ v);
 - `mp_value@ v`: The bare value to map this key to.
 
 ##### Remarks
-As with **set_pair**, a null value handle is automatically converted to the nil value before storage. The key will be stored and serialized as the text (str) type.
+As with `set_pair()`, a null value handle is automatically converted to the nil value before storage. The key will be stored and serialized as the text (str) type.
 
 #### Explicit Setters (set_*)
 Set methods with named types, rather than mere deduction based on their second argument.
@@ -602,7 +602,7 @@ mp_decoder(string initial = "", bool fixed_length = false, bool strict_map_keys 
 - `uint auto_compact_threshold`: A threshold in bytes after which the decoder will automatically compact its buffer to attempt to keep its size bounded without manual resets. If 0, the default, automatic compaction will not be used.
 
 #### Remarks
-In fixed-length mode, the decoder will assume that the provided initial data is the totality of the stream that should be decoded, and further pushing is disallowed. It will also automatically transition to the **MPDS_END_DATA** state upon reading the final value in the stream, even before `read_format()` is called.
+In fixed-length mode, the decoder will assume that the provided initial data is the totality of the stream that should be decoded, and further pushing is disallowed. It will also automatically transition to the `MPDS_END_DATA` state upon reading the final value in the stream, even before `read_format()` is called.
 
 If strict key mode is enabled (the default), the decoder will throw the invalid key exception if it encounters any key types other than str and bin. If it is disabled, the decoder will accept all types except those of array, map and ext for map keys.
 These key types are preserved in the map object and can be re-serialized just as they are, but internal coercion to strings for lookups and storage runs the risk of a collision with some other key represented the same way, and exactly which value is preserved at that point is entirely dependent on the undefined ordering of a map.  
@@ -630,7 +630,7 @@ void reset(string initial = "", bool fixed_length = false);
 See constructor for the meanings of the arguments.
 
 Msgpack decoders internally make use of a datastream to handle the translation between bytes and representations the code can work with. All push calls simply append data to this internal buffer, but reading data from it does not cause it to be cycled out, unless automatic compaction is enabled or you compact manually. If you are not using compaction, it is advised that you always call reset after you are finished working with a particular burst of streamed msgpack, which re-initializes the internal stream and thus empties this buffer. Failure to do so can result in a memory leak as the stream accumulates more and more data.  
-As part of re-initializing the internal stream and states, any values in the process of being decoded are thrown away and irrecoverable, including any recursive decoding for maps and arrays. After a call to reset, the decoder will always be in the state **MPDS_READY**, ready to begin anew.
+As part of re-initializing the internal stream and states, any values in the process of being decoded are thrown away and irrecoverable, including any recursive decoding for maps and arrays. After a call to reset, the decoder will always be in the state `MPDS_READY`, ready to begin anew.
 
 The maximum recursion depth, strict key mode, and auto-compact threshold are not altered by this method, and continue to hold the values passed during object creation.
 
@@ -651,9 +651,9 @@ bool push(string data);
 If the decoder is in fixed-length mode, push returns false immediately. Otherwise, it will write to its internal buffer and return true if it believes that decoding may be continued.
 
 If the decoder could already have continued to decode data before you pushed this, then the return value is still true but has no relation to the pushed data. Else it decides whether it can do so based on how many bytes it can guess it needs.
-If it aborted with **MPDS_MORE_DATA** in the middle of reading things it knows the size of, such as numeric values and the str, bin, and ext types, then true will only be returned if it has enough bytes to read the full value it was expecting. Else if it is in the middle of reading a map or array, where counts are given in terms of items rather than bytes, providing even a single byte may return true, as that may indeed allow it to continue.  
-As such, a return value of true does not guarantee that the next read will be able to read the full value, it only suggests it. What it does guarantee, though, is that the decoder has transitioned out of the **MPDS_MORE_DATA** state, and thus further reads may be attempted.
-If you are in the **MPDS_MORE_DATA** state and attempt a read, any of those methods will return **MPDS_INVALID_OPERATION** immediately, without changing the decoder's actual state. Once push returns true, reads may be continued as normal.
+If it aborted with `MPDS_MORE_DATA` in the middle of reading things it knows the size of, such as numeric values and the str, bin, and ext types, then true will only be returned if it has enough bytes to read the full value it was expecting. Else if it is in the middle of reading a map or array, where counts are given in terms of items rather than bytes, providing even a single byte may return true, as that may indeed allow it to continue.  
+As such, a return value of true does not guarantee that the next read will be able to read the full value, it only suggests it. What it does guarantee, though, is that the decoder has transitioned out of the `MPDS_MORE_DATA` state, and thus further reads may be attempted.
+If you are in the `MPDS_MORE_DATA` state and attempt a read, any of those methods will return `MPDS_INVALID_OPERATION` immediately, without changing the decoder's actual state. Once push returns true, reads may be continued as normal.
 
 Multiple calls to push *MUST* pass contiguous, non-overlapping segments of the same encoded msgpack stream or a concatenation of valid, self-contained msgpack streams. Failure to do so may result in a malformed stream and the decoder behaving improperly as a result.
 
@@ -669,7 +669,7 @@ mp_decoder_state get_state() const;
 `mp_decoder_state`: The current state the decoder is in.
 
 ##### Remarks
-All potential states and their meanings are listed in the *mp_decoder_state* enumeration above, except note that **MPDS_INVALID_OPERATION** is only for the sake of return values and is not an actual state the decoder may transition to, so it will never be returned by this method.
+All potential states and their meanings are listed in the *mp_decoder_state* enumeration above, except note that `MPDS_INVALID_OPERATION` is only for the sake of return values and is not an actual state the decoder may transition to, so it will never be returned by this method.
 
 #### get_value
 Retrieves the last completely read value from the decoder and prepares it to read another.
@@ -681,9 +681,9 @@ mp_value@ get_value();
 A handle to a populated value object if available, else null.
 
 ##### Remarks
-This method should only be called when the decoder's state is **MPDS_READ**, at which point a loaded value handle will be returned. If it is called at any other time, null will be returned. As in other cases, should the value read be nil, a value object loaded with nil will be returned rather than null.
+This method should only be called when the decoder's state is `MPDS_READ`, at which point a loaded value handle will be returned. If it is called at any other time, null will be returned. As in other cases, should the value read be nil, a value object loaded with nil will be returned rather than null.
 
-In addition to yielding the current value, this method resets the decoder's state to **MPDS_READY**, prepared for a further read, with one exception. If the decoder is in fixed-length mode and no further bytes are available, the decoder's state is instead reset to **MPDS_END_DATA**, forbidding all further reads.
+In addition to yielding the current value, this method resets the decoder's state to `MPDS_READY`, prepared for a further read, with one exception. If the decoder is in fixed-length mode and no further bytes are available, the decoder's state is instead reset to `MPDS_END_DATA`, forbidding all further reads.
 
 If automatic compaction is enabled and the decoder is not in fixed-length mode, the buffer may be compacted, resulting in this call taking slightly longer.
 
@@ -697,7 +697,7 @@ bool discard_value();
 `bool`: True if there was indeed a value to discard, false otherwise.
 
 ##### Remarks
-This method functions very similarly to `get_value`, including its behavior in regards to the current state and, if enabled, compaction. It will return false if the current state is not **MPDS_READ**. It is basically equivalent to calling `get_value` with nowhere to actually store the value, thus throwing the handle away, but is more explicit about it.
+This method functions very similarly to `get_value()`, including its behavior in regards to the current state and, if enabled, compaction. It will return false if the current state is not `MPDS_READ`. It is basically equivalent to calling `get_value()` with nowhere to actually store the value, thus throwing the handle away, but is more explicit about it.
 
 #### try_read_value
 Attempt to read a value from a msgpack stream, working through all steps possible.
@@ -709,7 +709,7 @@ mp_decoder_state try_read_value();
 `mp_decoder_state`: The state of the decoder after the attempted read.
 
 ##### Remarks
-This convenience method goes as far as it can through each possible state and corresponding read function below, in order to reduce the amount of boilerplate required to read a value from a msgpack stream. Once it has gone as far as it can, the decoder's current state will be returned. If it is **MPDS_READ**, then you are ready to call `get_value` and then potentially call this method again. Other potential states it may return are **MPDS_INVALID** to signify an invalid stream and jammed decoder, **MPDS_MORE_DATA** to signify that more data should be pushed before reading again, or **MPDS_END_DATA** to signify that the stream ran out of bytes immediately upon trying to read format. If any exceptions are thrown by the read methods it calls, they will be passed on to you as the caller, with the decoder's state having been set to **MPDS_INVALID**.
+This convenience method goes as far as it can through each possible state and corresponding read function below, in order to reduce the amount of boilerplate required to read a value from a msgpack stream. Once it has gone as far as it can, the decoder's current state will be returned. If it is `MPDS_READ`, then you are ready to call `get_value()` and then potentially call this method again. Other potential states it may return are `MPDS_INVALID` to signify an invalid stream and jammed decoder, `MPDS_MORE_DATA` to signify that more data should be pushed before reading again, or `MPDS_END_DATA` to signify that the stream ran out of bytes immediately upon trying to read format. If any exceptions are thrown by the read methods it calls, they will be passed on to you as the caller, with the decoder's state having been set to `MPDS_INVALID`.
 
 #### read_format
 Read the format byte, serving as a header for each value, from the msgpack stream, and prepare logic based on it.
@@ -725,7 +725,7 @@ mp_decoder_state read_format(mp_format &out outformat = void);
 `mp_decoder_state`: The state of the decoder after attempting to read a format byte. The resulting state indicates what methods should be called next.
 
 ##### Remarks
-Depending on the specific format encountered, the decoder will most likely need to read more data to build a whole value, but the specifics vary for each format. Sometimes it must read a count (which is also used for reading integers and floats), sometimes it must read an extension type code, sometimes it must read the contents of a string, bin, map or array, and sometimes it can transition to **MPDS_READ** immediately, which is the case for small integers, booleans and nil. It can also return **MPDS_INVALID** indicating an invalid format byte. attempting to call this method in any state other than **MPDS_READY** will return **MPDS_INVALID_OPERATION** immediately.
+Depending on the specific format encountered, the decoder will most likely need to read more data to build a whole value, but the specifics vary for each format. Sometimes it must read a count (which is also used for reading integers and floats), sometimes it must read an extension type code, sometimes it must read the contents of a string, bin, map or array, and sometimes it can transition to `MPDS_READ` immediately, which is the case for small integers, booleans and nil. It can also return `MPDS_INVALID` indicating an invalid format byte. attempting to call this method in any state other than `MPDS_READY` will return `MPDS_INVALID_OPERATION` immediately.
 
 #### read_count
 Read the count (size) or numeric value of the item indicated by the previously read format.
@@ -741,7 +741,7 @@ mp_decoder_state read_count(uint &out outcount = void);
 `mp_decoder_state`: The state of the decoder after attempting to read the count. The resulting state indicates what methods should be called next.
 
 ##### Remarks
-This method reads either a length of a string or size of a container stored in 1, 2, or 4 bytes, or a numeric value stored in 1, 2, 4, or 8 bytes, whether integer or float. The output parameter only has meaning if a length was read (it has no meaning for numeric values) and simply tells the number that was read from the stream. Calling this method in any state other than **MPDS_COUNT** will return **MPDS_INVALID_OPERATION** immediately.
+This method reads either a length of a string or size of a container stored in 1, 2, or 4 bytes, or a numeric value stored in 1, 2, 4, or 8 bytes, whether integer or float. The output parameter only has meaning if a length was read (it has no meaning for numeric values) and simply tells the number that was read from the stream. Calling this method in any state other than `MPDS_COUNT` will return `MPDS_INVALID_OPERATION` immediately.
 
 #### read_ext_type
 Read an extension type code from the stream.
@@ -757,7 +757,7 @@ mp_decoder_state read_ext_type(int8 &out out_ext_type = void);
 `mp_decoder_state`: The state of the decoder after attempting to read the extension type code. The resulting state indicates what methods should be called next.
 
 ##### Remarks
-This method simply reads a signed 8-bit integer from the stream, which represents the type code for this extension type. After this is read, the bytes content of the extension will be read. This method is only used for extension types, and calling in any state other than **MPDS_EXT_TYPE** will return **MPDS_INVALID_OPERATION** immediately.
+This method simply reads a signed 8-bit integer from the stream, which represents the type code for this extension type. After this is read, the bytes content of the extension will be read. This method is only used for extension types, and calling in any state other than `MPDS_EXT_TYPE` will return `MPDS_INVALID_OPERATION` immediately.
 
 #### read_content
 Reads the contents of a msgpack value from the stream.
@@ -770,18 +770,18 @@ mp_decoder_state read_content();
 
 ##### Remarks
 This method is used to read the general content of a msgpack value once its size is known.  
-For the str, bin, and ext types, it reads a fixed number of bytes specified by the count and format, and will bail out in the **MPDS_MORE_DATA** state immediately if not enough bytes are available to meet that expected size.  
+For the str, bin, and ext types, it reads a fixed number of bytes specified by the count and format, and will bail out in the `MPDS_MORE_DATA` state immediately if not enough bytes are available to meet that expected size.  
 For the map and array types, which specify their sizes in terms of the number of items they contain, it will go into a recursive reading mode and attempt to read as many values as it can, until it either reads all of the container it was told to or runs out of data. This repeats each time more data is pushed and it is called again.
-This may result in the decoder seemingly being stuck in the **MPDS_CONTENT** state for many calls, alternating with **MPDS_MORE_DATA**. This is because any of the other states from the recursive decoder do not make it up to the root decoder to be visible to the caller, as that would break obvious logic of how the root decoder should be operated. Maps and arrays can also be nested arbitrarily.
+This may result in the decoder seemingly being stuck in the `MPDS_CONTENT` state for many calls, alternating with `MPDS_MORE_DATA`. This is because any of the other states from the recursive decoder do not make it up to the root decoder to be visible to the caller, as that would break obvious logic of how the root decoder should be operated. Maps and arrays can also be nested arbitrarily.
 
-If the decoder encounters a map with a key of type map, array or ext, **MP_INVALID_KEY_TYPE_EXCEPTION** will be thrown.  
+If the decoder encounters a map with a key of type map, array or ext, `MP_INVALID_KEY_TYPE_EXCEPTION` will be thrown.  
 If the decoder is in strict key mode, the same will happen for keys of the integer, float, boolean and nil types, as the only valid types in strict key mode are str and bin.  
-If the maximum recursion depth is exceeded, the exception **MP_RECURSION_LIMIT_EXCEPTION** will be thrown.  
-If any exception is thrown during decoding, the decoder will transition to the state **MPDS_INVALID**.
+If the maximum recursion depth is exceeded, the exception `MP_RECURSION_LIMIT_EXCEPTION` will be thrown.  
+If any exception is thrown during decoding, the decoder will transition to the state `MPDS_INVALID`.
 Should the recursive decoder ever end up in an invalid state, this will reach the root decoder and all of the container will be lost, no partial retrieval is possible.
 
-If the content has been read completely, the decoder will transition to **MPDS_READ** and the value may then be obtained, as there are no steps after this for any kind of value.
-Calling this method in any state other than **MPDS_CONTENT** will return **MPDS_INVALID_OPERATION** immediately.
+If the content has been read completely, the decoder will transition to `MPDS_READ` and the value may then be obtained, as there are no steps after this for any kind of value.
+Calling this method in any state other than `MPDS_CONTENT` will return `MPDS_INVALID_OPERATION` immediately.
 
 #### compact
 Attempts to manually compact the internal buffer.
@@ -845,18 +845,18 @@ void write_value(const mp_value@ v, bool sort_map_keys = false);
 - `bool sort_map_keys`: Whether the serialized representation of a map should be sorted, with its pairs in the order given by the sorting of its keys. Defaults to false.
 
 ##### Remarks
-As with `mp_map.set`, a null handle will be automatically converted to the nil value. See the remarks for `mp_map.get_pairs()` on the sorting used.
+As with `mp_map.set()`, a null handle will be automatically converted to the nil value. See the remarks for `mp_map.get_pairs()` on the sorting used.
 
-If the maximum recursion depth is exceeded while encoding, **MP_RECURSION_LIMIT_EXCEPTION** will be thrown.  
-If strict key mode is enabled and a map is encountered with a key type other than str or bin, the exception **MP_INVALID_KEY_TYPE_EXCEPTION** will be thrown.
+If the maximum recursion depth is exceeded while encoding, `MP_RECURSION_LIMIT_EXCEPTION` will be thrown.  
+If strict key mode is enabled and a map is encountered with a key type other than str or bin, the exception `MP_INVALID_KEY_TYPE_EXCEPTION` will be thrown.
 
 This method handles any recursion present in values that hold maps or arrays, but has no facilities for alleviating cycles. Any cycles will result in either a stack overflow or the recursion limit exceeded exception being thrown.
 
 If any exception is thrown from this or any of the other writing functions, the content of the internal stream depends on the leave partial flag. If it is true, the stream contents are undefined, and will likely contain partial data. Any fully written values from prior calls can be recovered, but especially in the case of recursion limit exceeded, recovery is likely unfeasible for the partial value written with this call. If it is false, the contents of the stream are restored to what they were before this write call.
 
-If the buffer contains 4 GiB or more of data and `leave_partial` is false, **MP_LARGE_BUFFER_EXCEPTION** is thrown immediately, and no write is attempted. This is because rollback would be impossible due to the inability to hold a buffer that large in a string to truncate the buffer. If you receive this exception, please read some data and compact the buffer before trying again.
+If the buffer contains 4 GiB or more of data and `leave_partial` is false, `MP_LARGE_BUFFER_EXCEPTION` is thrown immediately, and no write is attempted. This is because rollback would be impossible due to the inability to hold a buffer that large in a string to truncate the buffer. If you receive this exception, please read some data and compact the buffer before trying again.
 
-If **MP_OOM_EXCEPTION** is thrown from this function, no rollback is attempted, regardless of `leave_partial`. The buffer is in an undefined state and the encoder should be discarded.
+If `MP_OOM_EXCEPTION` is thrown from this function, no rollback is attempted, regardless of `leave_partial`. The buffer is in an undefined state and the encoder should be discarded.
 
 #### write
 Serialize a value to the stream, automatically guessing what type to serialize.
@@ -869,7 +869,7 @@ void write(const ? &in v);
 - `const ? &in v`: An argument of type `bool`, `float`, `double`, `string`, `(u)int8/16/32/64`, `mp_value@[]`, `mp_map`, `mp_ext`, `vector`, or `timestamp`. This is the value to be serialized.
 
 ##### Remarks
-This method guesses the type via a full set of overloads, just as `mp_map.set` does, and internally calls `write_value(@mp_value(v))`, for all but arrays, maps, and exts. For those types, it calls their corresponding explicit write method, which passes the given object down without copying it into a new value.
+This method guesses the type via a full set of overloads, just as `mp_map.set()` does, and internally calls `write_value(@mp_value(v))`, for all but arrays, maps, and exts. For those types, it calls their corresponding explicit write method, which passes the given object down without copying it into a new value.
 
 #### Explicit Writers (write_*)
 Write methods with named types, rather than mere deduction based on their argument.
@@ -937,9 +937,9 @@ string flush();
 `string`: Any remaining data in the internal buffer
 
 ##### Remarks
-This is not exactly the same as calling read(0), though it does that too and returns that. Instead, after doing that, it re-initializes the internal stream, so that its buffer is empty again. Just like with `mp_decoder.reset`, it is advised you either use automatic compaction or else call this after working with each stream burst, or else you may leak memory.
+This is not exactly the same as calling read(0), though it does that too and returns that. Instead, after doing that, it re-initializes the internal stream, so that its buffer is empty again. Just like with `mp_decoder.reset()`, it is advised you either use automatic compaction or else call this after working with each stream burst, or else you may leak memory.
 
-If more than 4 GiB of data are waiting in the buffer, **MP_LARGE_BUFFER_EXCEPTION** will be thrown immediately, and the cursor will not be advanced. NVGT strings have a maximum length of 4 GiB. If this occurs, use successive calls to read first to get the buffer below that limit.
+If more than 4 GiB of data are waiting in the buffer, `MP_LARGE_BUFFER_EXCEPTION` will be thrown immediately, and the cursor will not be advanced. NVGT strings have a maximum length of 4 GiB. If this occurs, use successive calls to read first to get the buffer below that limit.
 
 #### compact
 Attempts to manually compact the internal buffer.
@@ -993,6 +993,6 @@ All debug writes can be disabled by setting the global variable `bool MP_DEBUG` 
 # Contributing
 If you spot any bugs in the library and/or documentation, or places where things could be improved, issues and pull requests are welcome.
 
-The formatting used here is an attempt to conform to NVGT's code style, which itself is sort of enforced by Artistic Style (v3.6.14) using a config copied from the NVGT repository. After astyle is run in project mode, the space between the name and opening parenthesis of the **throw** function is removed, as in Angelscript **throw** is a function not a keyword. This formatting is subject to change slightly if better methods are discovered, but tabs are still to be used for indentation.
+The formatting used here is an attempt to conform to NVGT's code style, which itself is sort of enforced by Artistic Style (v3.6.14) using a config copied from the NVGT repository. After astyle is run in project mode, the space between the name and opening parenthesis of the `throw` function is removed, as in Angelscript `throw` is a function not a keyword. This formatting is subject to change slightly if better methods are discovered, but tabs are still to be used for indentation.
 
 Contributions should be based off of the main branch, not debug. Merges will only ever flow from main to debug, never the other way. If you wish your changes to contain new debug traces, you must contribute untraced ones to main first. After main is merged to debug, you may then make a contribution against debug separately to add them.
