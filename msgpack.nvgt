@@ -18,7 +18,7 @@
  *  3. This notice may not be removed or altered from any source distribution.
 */
 
-const string MP_VERSION = "1.1.0-alpha.3";
+const string MP_VERSION = "1.1.0-alpha.4";
 
 /* type enumeration
  * the generic type of each value, also called a format family
@@ -589,7 +589,7 @@ final class mp_value {
 	}
 
 	mp_value@[]@ opCast() {
-		return this.get_array(true);
+		return this.get_array(false);
 	}
 
 	const mp_value@[]@ opImplCast() const {
@@ -597,7 +597,7 @@ final class mp_value {
 	}
 
 	const mp_value@[]@ opCast() const {
-		return this.get_array(true);
+		return this.get_array(false);
 	}
 
 	mp_value@[] opImplConv() const {
@@ -613,7 +613,7 @@ final class mp_value {
 	}
 
 	mp_map@ opCast() {
-		return this.get_map(true);
+		return this.get_map(false);
 	}
 
 	const mp_map@ opImplCast() const {
@@ -621,7 +621,7 @@ final class mp_value {
 	}
 
 	const mp_map@ opCast() const {
-		return this.get_map(true);
+		return this.get_map(false);
 	}
 
 	mp_map opImplConv() const {
@@ -637,7 +637,7 @@ final class mp_value {
 	}
 
 	mp_ext@ opCast() const {
-		return this.get_ext(true);
+		return this.get_ext(false);
 	}
 
 	mp_ext opImplConv() const {
